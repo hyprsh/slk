@@ -1,0 +1,110 @@
+# Architecture
+
+Living record of how slk is built, why it is built that way, and the budgets it must meet. Update this file in place when behavior or constraints change — git is the history.
+
+Product behavior and edge cases are in [design/features.md](design/features.md); visual rules in [design/system.md](design/system.md).
+
+## Vocabulary
+
+| Word | Meaning |
+| --- | --- |
+| **Project** | A name plus one working folder. Two projects cannot share a folder. |
+| **Thread** | One conversation with the agent. Every thread belongs to a project and starts in its folder. |
+| **Inbox** | Threads that need you: **Needs you** (waiting on a question/permission, or failed) and **Unread** (finished and not opened). |
+| **Prompt** | A message you send. In a thread it is a heading. |
+| **Reply** | What the agent writes back. |
+| **Follow-up** | A prompt sent while the agent works. Queued on the host. |
+| **Reference** | A command, skill, file or thread named inside a prompt or reply. |
+| **Host** | The slk process on your Mac. |
+| **Client** | The web app, in a browser, Android PWA, or iOS app. |
+
+Code, API and UI use these words. Never use "session".
+
+## Product
+
+- **Minimal from scratch:** kept small, fast, and self-contained.
+- **Priority order:** UI feel → agent loop responsiveness → cold start → build speed → binary size → memory.
+- **Single user, own machines:** runs locally on macOS (`darwin-arm64`), reached over Tailscale HTTPS from desktop and phone. No accounts, tenancy, or hosted service.
+
+## Engine & storage
+
+- **Engine:** `@earendil-works/pi-durable` on `@earendil-works/pi-ai`, pinned to exact versions behind thin host modules (`host/engine.ts`, plus `host/images.ts`, `host/providers.ts`, and `host/change.ts`). Chosen for crash-safe commits, `conversation.watch()` delta sync with reconnect catch-up, and built-in queueing, compaction, abort, and approval gates. Experimental APIs are why it stays pinned and isolated. Rejected: `pi-coding-agent` (no built-in sync), Vercel AI SDK (too thin), vendor CLIs (single-vendor, process-per-thread).
+- **Low-latency streaming:** `settings.progress.partialIntervalMs: 0` with a `setImmediate` zero-delay timer (Bun's `setTimeout(0)` takes ≥1 ms). Chunks stream immediately while SQLite persists partials at most once per second.
+- **Single-process concurrency:** one host process runs all threads. Threads block on network or child processes, not CPU; the event-loop budget watches main-thread stalls (a 4 MB fitted image's SQLite commit is a known ~14–16 ms stall inside `node:sqlite`).
+- **Storage:** all slk data lives in `~/.slk` (`SLK_HOME`), nothing is read from `~/.pi`. All threads live in one `0600` SQLite file (`slk.db`) via `node:sqlite`. `slk.index` stores projects and thread rows for one-read startup; `slk_engine` tracks the pi-durable version, backs up to `slk.db.before-upgrade` before migrating, and refuses to open a newer schema.
+- **Single-host lock:** `<home>/lock` is opened with `O_EXLOCK | O_NONBLOCK | O_CLOEXEC` via `node:fs` before touching the DB. Released by the OS even on `kill -9`; a second host exits immediately naming the first.
+- **Projects & deletion:** a thread pins the folder it was created in. Deleting a project marks it deleted (freeing its name and folder) and archives its threads so they remain readable.
+- **External files read:** `~/.slk/AGENTS.md` and `<project>/AGENTS.md` (re-read per request), skills in `<project>/.agents/skills` and `~/.agents/skills`, commands in `~/.slk/commands/<name>.md`.
+
+## Tools, web & prompt budget
+
+- **Fixed tool set:** `read`, `write`, `edit`, `bash`, `ask_user`, `skill`, `web_search`, `web_fetch`. No plugins or MCP in `v0.1`.
+- **Commands (`bash`):** 120 s default timeout, 600 s max, `/dev/null` stdin. Each command runs in its own process group, which slk kills on completion, timeout, Stop, or host exit (no background processes until `v0.2`). Active command PGIDs are noted in `<home>/running` and reaped on startup after `kill -9`.
+- **Crash recovery:** `read`, `ask_user`, `web_search`, and `web_fetch` are replay-safe (`replay: "safe"`). `bash`, `edit`, and `write` are never re-run after an interruption; the model is told what happened (with output committed so far) and decides. Crash loops stop at pi-durable's retry/restart limits.
+- **Image worker:** `host/image-worker.ts` is an explicit entry point with embedded `@earendil-works/pi-images` WASM. It imports an unexported pi-durable internal file, so it must be re-verified on every engine upgrade; it never silently falls back to main-thread resizing (which blocks for ~120 ms).
+- **Web tools (`host/web.ts`):** `web_search` and `web_fetch` each run as a separate low-effort request to the thread's own model using the provider's native web tool (injected via `onPayload`), returning the text answer with source URLs. They do not run inside the main turn because pi-ai drops provider-native tool state between turns; running on the thread's own model ensures the provider supports it, and low effort avoids multi-minute thinking stalls. Neither asks permission because requests go only to the active provider and never touch `localhost`.
+- **Prompt budget & labels:** slk's own prompt (short rich-Markdown lines placed *before* `AGENTS.md` so user/project instructions win) stays under 500 tokens, and under 2,000 tokens including tool definitions and the bounded skill list — enforced in tests. A built-in `house-style` skill (`host/house-style.md`) loads on demand for long write-ups and can be overridden by a user or project skill of the same name. Activity labels and section titles cost zero extra model calls; only thread titles make a single cheap-model call after the first reply.
+- **Queue, stop, resume & retries:** follow-ups live in pi-durable's `pi.inbox` (`onAbort: "keep"`, `afterFailedRun: "keep"`, `steeringMode: "all"`). Editing a follow-up and "Send all" patch `pi.inbox` atomically. Resume and Retry use pi-durable's `continue` while holding queued follow-ups back so the stopped/failed prompt finishes first. Retries use pi-durable's 3-step backoff (2, 4, 8 s) rather than provider `Retry-After` (which runs inside one call, hiding wait state and blocking Stop). Provider errors and logs are redacted (`host/redact.ts`) before storage.
+
+## Security & permissions
+
+- **Network & auth:** binds `127.0.0.1` only. Token in `<home>/token` (`0600`), sign-in link in `<home>/link` (printed only to a TTY, never logged). Everything under `/api/` (including WebSocket upgrades) requires the token cookie or `Authorization: Bearer`. Cookie name includes a token hash (avoids port collisions on localhost) and sets `Secure` when `X-Forwarded-Proto: https` is present. State-changing `/api/` requests and WebSocket upgrades require `Origin` to match `Host` or `X-Forwarded-Host`; no CORS headers. All secret files are written with `node:fs` because `Bun.write` ignores `mode`.
+- **Permission gate (`host/gate.ts`):** file paths are judged by resolved real path + device/inode (`beforeTool`, tool entry, and wrapped execution env). Inside the thread's folder, `read`/`write`/`edit` never ask; outside it, all three always ask (including `read`, because content is sent to the provider). `~/.slk` (`SLK_HOME`) is always refused, including hard links. `bash` asks unless the exact trimmed command is allowed for the project or "Allow all" is enabled (no "safe command" heuristic). Approvals bind to an argument hash; declines are final for that call; waiting permissions and `ask_user` questions sleep in pi-durable without holding process resources and survive restarts.
+- **Untrusted model content:** no raw HTML is rendered; links allow only `http:`, `https:`, `mailto:` (`noreferrer noopener`); DNS prefetching is disabled; remote images render as links to prevent data exfiltration. Project images are served via `/api/file` (`O_NOFOLLOW` + inode verification, PNG/JPEG/GIF/WebP magic-byte check only, `nosniff`, `CSP: sandbox`, `CORP: same-origin`).
+- **Safe git inspection (`host/changes.ts`, file completion):** never runs `git diff` or `git status`, because repository config the agent can edit without permission can execute `core.fsmonitor`, clean/smudge filters, `textconv`, `diff.external`, or partial-clone fetches. Uses only `rev-parse`, `symbolic-ref`, `ls-tree`, `ls-files`, and `cat-file` with `core.fsmonitor=false`, `GIT_NO_LAZY_FETCH=1`, and `GIT_ALLOW_PROTOCOL=""`, reading files via `node:fs` and diffing with `diff`.
+
+## Host, providers & service
+
+- **Service:** `bun run install-service` builds and atomically installs `~/.local/bin/slk` and a `launchd` user agent (`~/Library/LaunchAgents/sh.hypr.slk.plist`, restarts on crash, stays stopped on clean exit). Logs rotate at 10 MB (`~/.slk/logs/slk.log` + `.1`). Holds `caffeinate -i -w <pid>` only while at least one thread is working.
+- **Providers (`host/providers.ts`):** Anthropic, OpenAI, OpenAI Codex, OpenRouter, Google Gemini, Google AI Ultra (requires the user's own Google Cloud Desktop OAuth client — slk ships none), and xAI. Credentials live in `<home>/auth.json` (`0600`, atomic write), falling back to environment variables when unset; API keys are verified against the provider before saving. Settings live in `<home>/settings.json`. Google's APIs load lazily via `lazyApi` so their SDK stays out of idle memory.
+
+## Client, iOS shell & offline
+
+- **Stack:** React 19 with Bun's React Compiler, Tailwind 4 compiled via `scripts/styles.ts` (`@tailwindcss/node` + `@tailwindcss/oxide` — avoids `bun-plugin-tailwind` limitations), and shadcn/ui (`base-luma`) on Base UI. Uses system fonts (`SF Pro` / `New York` / `SF Mono` on Apple; `Roboto` / `Georgia` / monospace elsewhere) with zero bundled font assets.
+- **No editor library:** the composer is `contenteditable="plaintext-only"` with the CSS Custom Highlight API (`slk-ref`) colouring references in place. Keeps typing, undo, paste, and mobile keyboards native and avoids 66–117 KB gzip editor bundles.
+- **No virtual-list library:** renders pi-durable's 50–100 entry window with `content-visibility: auto`, JS scroll anchoring (`overflow-anchor` disabled for Safari parity), and top-level block memoization over `@tanstack/markdown` + lazy per-language `@tanstack/highlight` grammars.
+- **Rich Markdown in three layers:** (1) plain Markdown upgraded client-side on demand (sortable tables, image galleries + lightbox, footnote chips, synced task checkboxes `slk.ticked`, file/thread references); (2) interactive cards from tools/engine state, never model-formatted; (3) the on-demand `house-style` skill.
+- **State split:** drafts stay on the device (`localStorage` + `slk-drafts` IndexedDB for attachments); queued follow-ups live on the host. Image bytes are stripped from transcript views and served individually from `/api/attachment` (`immutable`).
+- **One inbox rule (`host/inbox.ts`):** shared by host and client — waiting (`permission`, `answer`) → `failed` → `unread` (excluding archived). Drives header counts, inbox groups, app badge, and push notifications so they never disagree.
+- **Offline & updates:** service worker (`web/sw.ts`) caches the shell (network-first, 3 s timeout) and hashed `/assets/*` (cache-first) keyed by client build hash (`<meta name="slk-build">`). `web/kept.ts` caches lists, models, and the last 10 threads in IndexedDB (cleared on 401). Offline is strictly read-only — prompts are never queued offline. When the host serves a newer client hash, the UI shows `"Update available · Reload"` rather than reloading automatically. Dead sockets are detected with `ping` (1.5 s timeout on wake or after 25 s idle).
+- **Mobile & native iOS shell (`ios/`):**
+  - Android uses the installed PWA (`manifest.webmanifest`) with Web Push (`@block65/webcrypto-web-push`, declarative format with `app_badge` at top level, restricted to Apple/Google/Mozilla/Microsoft push hosts).
+  - All iPhones (including iPhone Duo) use the native SwiftUI `WKWebView` app (`ios/`). The iOS Home Screen PWA is unsupported due to unfixable WebKit bugs on the Duo (post-rotation status-bar band and dead taps after keyboard dismissal).
+  - The iOS app's notifications are APNs, sent by the host beside Web Push for the same inbox needs and badge. The app hands the page its device token (with the rail's side, at document start and live), the page gives it to the host (`subscribeApns`), devices are kept in `~/.slk/apns-devices.json` (`0600`). The host signs an ES256 provider token (50 min) with the team's APNs key `~/.slk/apns/AuthKey_<id>.p8` and `apns/config.json` (`keyId`, `teamId`, `topic`), which the agent cannot read (data folder). The key is the sender's credential: it must never ship in the app; any other host would need its own key or a relay. APNs needs HTTP/2: Bun's `fetch` with `protocol: "http2"` (experimental), which adds ~0.6 MB to the binary. A tap opens `/thread/<id>`; `apns-collapse-id` is the thread, so the newest replaces the older.
+  - Signing and TestFlight: `ios/build.sh testflight` with the App Store Connect key (`~/.appstoreconnect/private_keys`); an App Manager key cannot use cloud signing, so the Apple Distribution certificate is in the login keychain and the profile "slk App Store" in Xcode's folder; push requires the bundle's push capability and a profile made after it. TestFlight builds expire after 90 days (#65).
+  - On the Duo, the native app draws the status-column Liquid Glass vertical rail (top `Back`/`Threads` circle + `Review changes`/`New thread`/`…` capsule, hiding while the on-screen keyboard is up) whenever iOS provides a ≥76 pt side inset, and bridges state/actions with `web/rail.ts`. The web page adapts from viewport size, insets, `data-rail`, and `data-keyboard` — never user-agent sniffing for layout.
+
+## Transport
+
+- **One WebSocket per client** (`/api/`): JSON messages validated strictly in `host/transport.ts`, with chord compact ops for thread updates (`web/sync.ts` is the only client file importing pi-durable/chord, size-gated to ensure tree-shaking).
+- **Backpressure & reconnect:** whole project/thread lists are sent on change. Slow clients keep at most one in-flight update per open thread; pi-durable folds intermediate changes. Reconnects resume from the last seen entry (`from`) or insert a gap marker; in-flight requests fail on drop and are never auto-retried.
+
+## Toolchain, verification & budgets
+
+- **Toolchain:** pinned Bun canary (`./node_modules/.bin/bun`) for install, format, lint, typecheck, test, bundle, and compile.
+- **Executables:** release binary is `bun compile --production --trim --trim-locales=en --disallow-code-generation-from-strings` with embedded brotli-only client assets (read lazily from `/$bunfs/`, decompressed on demand for non-brotli callers). A `--no-aot` fallback is also built and tested (provider APIs imported eagerly to avoid lazy-import failures). Compiler slow-path gate fails on warnings, not notes.
+- **Verification & CI:** `bun run verify` runs format, type-aware and import-boundary lint (`--max-warnings=0`), typecheck, dead-code check (`knip`), build, size/token/binary gates (`test/size.test.ts`), startup/idle-memory gates at 1.5× budget (`scripts/measure.ts --gate`), and parallel tests (from source, `dist/slk`, `dist/slk-noaot`; Chrome Playwright tests once against `dist/slk`). `bun run measure` runs the full quiet-machine budget suite. GitHub Actions runs deterministic verification on GitHub-hosted `macos-15` runners (`.github/workflows/ci.yml`) on pushes to `main` and pull requests, with on-demand timing/memory budgets via `.github/workflows/measure.yml`.
+
+### Budgets
+
+KB and MB are decimal (`bytes / 1000`, `bytes / 1e6`). Measured on Apple M5 Pro (`dist/slk`, Chrome at 4× CPU throttling) via `bun run measure`.
+
+| Metric | Budget | Current |
+| --- | --- | --- |
+| Cold start, exec to listening | < 20 ms | ~13.6 ms (18.9 ms with leftover commands) |
+| Idle memory, no threads | < 40 MB | ~37.6 MB |
+| Extra idle thread | < 3 MB | ~0.9 MB |
+| Release binary | < 80 MB | ~78.6 MB (HTTP/2 for APNs: ~1.4 MB left) |
+| Engine overhead to first token | < 5 ms | ~0.5 ms (with wire) |
+| Engine overhead per streamed chunk (p95) | < 2 ms | ~0.5 ms (with wire) |
+| Chunk on wire after commit (p95, 8 threads × 2 clients) | < 5 ms | ~1.1 ms |
+| Event-loop delay, 8 threads streaming (p99) | < 3 ms | ~0.9 ms (13–14 ms spike on 4 MB image commit) |
+| slk's own system prompt | < 500 tokens | ~215 tokens |
+| System prompt + tools (+ bounded skill list) | < 2,000 tokens | ~1,320 tokens (~1,978 with 200 skills) |
+| First-paint JS (brotli) | < 100 KB | ~93.0 KB |
+| Warm open to cached transcript (100 entries) | < 300 ms | ~105–120 ms |
+| Composer keystroke main-thread work (p95, 5k chars) | < 8 ms | ~3.0–4.0 ms |
+| Navigation filter keystroke (p95, 200 threads) | < 8 ms | ~4.2–5.7 ms |
+| Logo menu / switcher / palette open | 1 frame | 1st frame after key |
+| Longest frame while reply or command streams | < 32 ms | 16.8 ms (once streaming begins) |
+| Transcript current after returning to app | < 500 ms | ~37 ms |

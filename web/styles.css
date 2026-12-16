@@ -1,0 +1,2582 @@
+/* The client's style sheet. Tailwind compiles it (scripts/styles.ts), outside Bun's bundler. */
+@import "tailwindcss";
+
+/* The page's own script (index.html) and web/appearance.ts set the class. */
+@custom-variant dark (&:where(.dark, .dark *));
+/*
+ * The phone's frame: below 565 px of width, on a touch screen 600 px high or more
+ * (the open Duo, upright or before iOS gives it its inset), where web/side.ts gives the page's root two panes, which
+ * are the phone's frame, and beside the iOS app's native rail (`data-rail`), whose logo and `…` the page's
+ * header then leaves out (`rail`). `phone` by the window, as the header; `@phone` by the box the element is in, as the
+ * composer, the thread and its cards, which are narrow in a narrow column. Tailwind puts these after its own
+ * breakpoints, so a narrower one of the same element that changes what they change is marked `!` to win.
+ */
+@custom-variant phone {
+  @media (width < 565px), (pointer: coarse) and (min-height: 600px) {
+    @slot;
+  }
+  &:where([data-phone] *, [data-panes] *, [data-rail] *) {
+    @slot;
+  }
+}
+@custom-variant @phone {
+  @container (width < 565px) {
+    @slot;
+  }
+  @media (pointer: coarse) and (min-height: 600px) {
+    @slot;
+  }
+  &:where([data-phone] *, [data-panes] *, [data-rail] *) {
+    @slot;
+  }
+}
+@custom-variant rail (&:where([data-rail] *));
+
+/*
+ * Design tokens (docs/design/system.md) for light and dark appearances, including the inbox dots, focus ring,
+ * dialog scrim, popup shadow, and prompt-rail tooltip shadow.
+ */
+:root {
+  color-scheme: light;
+  --type-scale: 1;
+  --bg: #fefefd;
+  --rail: #f7f7f6;
+  --soft: #f4f4f3;
+  --fg: #222221;
+  --mut: #737370;
+  --note: #878783;
+  --hint: #a4a4a0;
+  --line: #e9e9e6;
+  --edge: #dededa;
+  --hover: #0000000b;
+  --select: #eaeae8;
+  --card: #fff;
+  --brand: #212120;
+  --on: #fff;
+  --green: #267d59;
+  --red: #bd554d;
+  --shadow: 0 5px 25px #29272508, 0 1px 4px #29272509;
+  --faint: #f7f7f5;
+  --code: #242624;
+  --kw: #9f4972;
+  --fn: #365c9a;
+  --str: #227453;
+  --ty: #af5823;
+  --frame: #d3d3cf;
+  --pass: #318961;
+  --human: #385c96;
+  --answer-surface: #f2f6fb;
+  --answer-hover: #ecf2fa;
+  --answer-stripe: #7d9bc3;
+  --answer-label: #455978;
+  --caution: #86561b;
+  --rvError: #b73e39;
+  --tint: #c88625;
+  --rgreen: #2a7b54;
+  --ref-ink: #415f82;
+  --wait: #d48b32;
+  --news: #4e83d7;
+  --focus: #5485e8;
+  --scrim: #13121140;
+  --on-fill: #fff;
+  --archive-fill: #6b6b68;
+  --popup-shadow:
+    0 2px 6px rgba(23, 25, 20, 0.05), 0 10px 28px -6px rgba(23, 25, 20, 0.11), 0 20px 52px -12px rgba(23, 25, 20, 0.14);
+  --card-shadow: 0 1px 2px rgba(23, 25, 20, 0.04), 0 4px 14px -4px rgba(23, 25, 20, 0.06);
+  --tip-shadow: 0 2px 6px rgba(23, 25, 20, 0.05), 0 10px 28px -6px rgba(23, 25, 20, 0.12);
+}
+.dark {
+  color-scheme: dark;
+  --bg: #191a1a;
+  --rail: #141516;
+  --soft: #252628;
+  --fg: #ededeb;
+  --mut: #a7a7a3;
+  --note: #969693;
+  --hint: #737374;
+  --line: #303032;
+  --edge: #3e3e3b;
+  --hover: #ffffff0e;
+  --select: #2b2c2d;
+  --card: #222325;
+  --brand: #eee;
+  --on: #272725;
+  --green: #72c29b;
+  --red: #e19886;
+  --shadow: 0 5px 24px #0002, 0 1px 6px #0002;
+  --faint: #202120;
+  --code: #eeede9;
+  --kw: #f2a3cd;
+  --fn: #9cc6ff;
+  --str: #9eddbb;
+  --ty: #f0b487;
+  --frame: #50514f;
+  --pass: #7abf9b;
+  --human: #adcbf8;
+  --answer-surface: #202937;
+  --answer-hover: #263144;
+  --answer-stripe: #7296c9;
+  --answer-label: #b1bfd4;
+  --caution: #f1b66a;
+  --rvError: #fa9084;
+  --tint: #e4a346;
+  --rgreen: #6fd3a1;
+  --ref-ink: #a2bfdf;
+  --popup-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 14px 44px rgba(0, 0, 0, 0.56);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 24px -6px rgba(0, 0, 0, 0.42);
+  --tip-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 12px 36px rgba(0, 0, 0, 0.52);
+}
+
+/*
+ * The tokens as Tailwind's names, for the ones a screen uses. Tailwind's own palette is left out: a colour is a token.
+ * Below them are the names that shadcn's components are written with.
+ */
+@theme inline {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: ui-serif, Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-mut: var(--mut);
+  --color-note: var(--note);
+  --color-hint: var(--hint);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-hover: var(--hover);
+  --color-soft: var(--soft);
+  --color-faint: var(--faint);
+  --color-frame: var(--frame);
+  --color-card: var(--card);
+  --color-brand: var(--brand);
+  --color-on: var(--on);
+  --color-red: var(--red);
+  --color-pass: var(--pass);
+  --color-wait: var(--wait);
+  --color-news: var(--news);
+  --color-focus: var(--focus);
+  --color-scrim: var(--scrim);
+  --color-on-fill: var(--on-fill);
+  --color-archive-fill: var(--archive-fill);
+
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--fg);
+  --color-primary: var(--brand);
+  --color-primary-foreground: var(--on);
+  --color-secondary: var(--soft);
+  --color-secondary-foreground: var(--fg);
+  --color-muted: var(--soft);
+  --color-muted-foreground: var(--mut);
+  --color-accent: var(--hover);
+  --color-accent-foreground: var(--fg);
+  --color-destructive: var(--red);
+  --color-border: var(--line);
+  --color-input: var(--edge);
+  --color-ring: var(--focus);
+
+  /* How the design's menus and dialogs come in. */
+  --animate-slide: slide 0.13s ease;
+  @keyframes slide {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--edge) transparent;
+  }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font: 14px / 1.48 var(--font-sans);
+    letter-spacing: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled),
+  [role="menuitem"] {
+    cursor: pointer;
+  }
+  /* The design's icons are Lucide's, drawn thinner. */
+  svg.lucide {
+    stroke-width: 1.7;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+/* shadcn's dialog draws its overlay itself and takes no class for it, so the design's is set here. */
+[data-slot="dialog-overlay"] {
+  background: var(--scrim);
+  backdrop-filter: blur(4px);
+}
+
+/*
+ * The phone. The page covers the whole screen (`viewport-fit=cover`, web/index.html), and what
+ * matters stays inside the safe areas: the sides here, the top in the frame (web/app.tsx), the foot in the composer and
+ * pushed views.
+ */
+body {
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
+}
+/*
+ * The window never bounces: a swipe that misses a list or runs past its end is not handed on to the page, which iOS
+ * would pull and spring back. The lists scroll, and bounce, by themselves.
+ */
+html,
+body {
+  overscroll-behavior: none;
+}
+/*
+ * Dialog overlays stay between the side insets, clear of the iOS app's rail on the Duo and of a turned iPhone's corners.
+ */
+[data-slot="dialog-overlay"] {
+  right: env(safe-area-inset-right);
+  left: env(safe-area-inset-left);
+}
+/* The top inset, which full-height views keep clear. */
+:root {
+  --top: env(safe-area-inset-top);
+}
+/*
+ * Where the pointer is a finger, the phone's buttons are at least 44 px to it, as Apple asks, however small they are
+ * drawn: their hit area grows around them. The header's, the phone's sheets' (`tap`) and the composer's row of tools.
+ */
+@layer components {
+  @media (pointer: coarse) {
+    .tap,
+    .group\/tools > button {
+      position: relative;
+      &::after {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        translate: -50% -50%;
+        width: max(100%, 44px);
+        height: max(100%, 44px);
+        content: "";
+      }
+    }
+    /* The composer's first button is 6 px from the next one: its target grows toward the edge of the box instead. */
+    .group\/tools > button:first-child::after {
+      left: auto;
+      right: 0;
+      translate: 0 -50%;
+    }
+  }
+}
+
+/*
+ * A reply's prose: the elements that its Markdown becomes (web/markdown.tsx), which take no class. Sizes, spaces and
+ * colours are those of the design's "Focus thread"; what it has no example of follows what is nearest to it there.
+ */
+.prose {
+  > :first-child {
+    margin-top: 0;
+  }
+  > :last-child {
+    margin-bottom: 0;
+  }
+  p,
+  ul,
+  ol,
+  table {
+    margin: 12px 0 18px;
+    text-wrap: pretty;
+  }
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 23px 0 6px;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.015em;
+  }
+  h3 {
+    font-size: 18px;
+  }
+  h4 {
+    font-size: 15.5px;
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+  }
+  h5,
+  h6 {
+    font-size: 14.5px;
+    line-height: 1.4;
+    letter-spacing: -0.005em;
+  }
+  @variant @phone {
+    h3 {
+      font-size: calc(20px * var(--type-scale));
+      line-height: 1.25;
+    }
+    h4 {
+      font-size: calc(17px * var(--type-scale));
+      line-height: 1.3;
+    }
+    h5,
+    h6 {
+      font-size: calc(15.5px * var(--type-scale));
+    }
+  }
+  :is(h3, h4, h5, h6) + p {
+    margin-top: 6px;
+  }
+  strong {
+    font-weight: 600;
+  }
+  ul,
+  ol {
+    padding-left: 1.45em;
+  }
+  ul {
+    list-style: disc;
+  }
+  ol {
+    list-style: decimal;
+  }
+  li {
+    margin: 5px 0;
+    &::marker {
+      color: var(--mut);
+    }
+    > :is(p, ul, ol) {
+      margin-block: 5px;
+    }
+  }
+  /* A link is a word in the ink of a reference, underlined under the pointer and the keyboard. */
+  a {
+    border-radius: 3px;
+    color: var(--ref-ink);
+    text-decoration: underline 1px transparent;
+    text-underline-offset: 0.16em;
+    &:is(:hover, :focus-visible) {
+      text-decoration-color: color-mix(in srgb, currentcolor 60%, transparent);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 1px;
+    }
+  }
+  blockquote {
+    margin: 21px 0 24px;
+    border-left: 3px solid var(--edge);
+    padding: 2px 0 2px 17px;
+    font: italic 400 clamp(19px, 2.65cqw, 22px) / 1.45 var(--font-serif);
+    letter-spacing: -0.01em;
+    > * {
+      margin-block: 8px;
+    }
+  }
+  hr {
+    margin: 26px 0;
+    border-color: var(--line);
+  }
+  /* Inline code, as the design's cards write a command in a sentence. */
+  :not(pre) > code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+  }
+  /*
+   * Rich content (web/markdown.tsx): a table, sortable by its headers (web/table.tsx), which scrolls in its own box
+   * when it is wider than the column (`.matrix`).
+   */
+  .matrix {
+    margin: 16px 0 20px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: var(--card);
+    max-width: 100%;
+    overflow-x: auto;
+    > table {
+      margin: 0;
+      width: 100%;
+      border-spacing: 0;
+      font: 400 13.5px / 1.5 var(--font-sans);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.008em;
+      text-align: left;
+    }
+  }
+  :is(th, td) {
+    border-bottom: 1px solid var(--line);
+    padding: 10px 14px;
+    font-weight: 400;
+  }
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  thead th {
+    border-color: var(--line);
+    background: var(--faint);
+    padding-block: 9px;
+    color: var(--mut);
+    font-size: 12px;
+    font-weight: 540;
+    white-space: nowrap;
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border-radius: 3px;
+      font: inherit;
+      text-align: inherit;
+      &:focus-visible {
+        outline: 2px solid var(--focus);
+      }
+    }
+    svg {
+      flex: none;
+      width: 12px;
+      height: 12px;
+      opacity: 0;
+      fill: none;
+      stroke: currentcolor;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    &[aria-sort] svg,
+    button:is(:hover, :focus-visible) svg {
+      opacity: 1;
+    }
+  }
+  tbody tr:hover {
+    background: var(--hover);
+  }
+  /* A footnote's chip (web/cite.tsx), and what it opens, over the text beside the chip. */
+  .cite {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    vertical-align: 1px;
+    margin: 0 2px 0 4px;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: var(--soft);
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    color: var(--mut);
+    font: normal 600 11.5px / 1 var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    &:is(button):is(:hover, :focus-visible, :has(+ :popover-open)) {
+      border-color: var(--brand);
+      background: var(--brand);
+      color: var(--on);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 1px;
+    }
+  }
+  .cite-note {
+    inset: auto;
+    margin: 8px 0;
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    box-shadow: var(--popup-shadow);
+    background: color-mix(in srgb, var(--card) 96%, transparent);
+    backdrop-filter: blur(20px) saturate(140%);
+    padding: 12px 15px;
+    width: min(320px, 100vw - 16px);
+    color: var(--fg);
+    font: normal 400 13.5px / 1.5 var(--font-sans);
+    letter-spacing: 0;
+    position-area: top;
+    position-try-fallbacks: flip-block;
+    > :first-child {
+      margin-top: 0;
+    }
+    > :last-child {
+      margin-bottom: 0;
+    }
+  }
+  /* A reply's footnotes, closed as a quiet pill or expanded into a grouped sources card. */
+  .sources {
+    margin: 18px 0 0;
+    &[open] {
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--faint);
+      overflow: hidden;
+    }
+    summary {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      border: 1px solid var(--line);
+      border-radius: 99px;
+      background: var(--faint);
+      padding: 5px 11px;
+      width: fit-content;
+      list-style: none;
+      color: var(--mut);
+      font: 510 12.5px var(--font-sans);
+      transition:
+        background-color 0.14s,
+        color 0.14s;
+      &::-webkit-details-marker {
+        display: none;
+      }
+      &:hover {
+        background: var(--soft);
+        color: var(--fg);
+      }
+      svg {
+        width: 14px;
+        height: 14px;
+      }
+    }
+    &[open] summary {
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      border-radius: 0;
+      width: 100%;
+      padding: 9px 13px;
+      svg:last-child {
+        margin-left: auto;
+        rotate: 90deg;
+      }
+    }
+    ol {
+      margin: 0;
+      background: var(--card);
+      padding: 8px 14px 10px 2.1em;
+      font-size: 13px;
+    }
+  }
+  /*
+   * A task list's boxes (web/ticks.tsx): a box that is ticked strikes its item through. The box hangs out of its item, as
+   * a bullet does, so a line that wraps begins under the text: after the box, its gap and the space the parser puts
+   * after it (about 0.236em).
+   */
+  li:has(> input[type="checkbox"]) {
+    list-style: none;
+    margin-left: -1.45em;
+    padding-left: calc(26px + 0.236em);
+    > input {
+      margin-left: calc(-26px - 0.236em);
+    }
+    &:has(> input:checked) {
+      color: var(--mut);
+      text-decoration: line-through var(--hint);
+    }
+  }
+  input[type="checkbox"] {
+    appearance: none;
+    display: inline-grid;
+    vertical-align: -3px;
+    margin: 0 9px 0 0;
+    border: 1.5px solid var(--edge);
+    border-radius: 99px;
+    width: 17px;
+    height: 17px;
+    transition:
+      border-color 0.14s,
+      background-color 0.14s;
+    &:not(:disabled) {
+      cursor: pointer;
+    }
+    &:hover:not(:disabled) {
+      border-color: var(--pass);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+    &:checked {
+      border-color: var(--pass);
+      background: var(--pass)
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+        center / 11px no-repeat;
+    }
+  }
+  /* Pictures of the folder alone in a paragraph (web/gallery.tsx), as the design's gallery. */
+  .gallery {
+    display: grid;
+    gap: 13px;
+    margin: 20px 0 18px;
+    > :not(dialog) {
+      min-width: 0;
+      font: 510 13px / 1.5 var(--font-sans);
+      letter-spacing: -0.01em;
+    }
+    > button {
+      display: flex;
+      flex-direction: column;
+      align-items: start;
+      gap: 1px;
+      border-radius: 10px;
+      text-align: left;
+      &:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+    }
+    .shot {
+      position: relative;
+      margin-bottom: 6px;
+      border-radius: 12px;
+      box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+      width: 100%;
+      overflow: hidden;
+      img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        object-fit: cover;
+        transition: transform 0.3s;
+      }
+      svg {
+        position: absolute;
+        right: 8px;
+        bottom: 8px;
+        box-sizing: content-box;
+        border-radius: 6px;
+        background: #19191966;
+        padding: 5px;
+        color: #fff;
+        opacity: 0;
+        transition: opacity 0.18s;
+      }
+    }
+    > button:is(:hover, :focus-visible) svg {
+      opacity: 1;
+    }
+    > button:hover img {
+      transform: scale(1.035);
+    }
+  }
+  @container (max-width: 565px) {
+    .matrix > table {
+      font-size: 12px;
+    }
+    thead th {
+      font-size: 11.5px;
+    }
+    :is(th, td) {
+      padding-right: 8px;
+    }
+    .gallery {
+      gap: 9px;
+      > :not(dialog) {
+        font-size: 12px;
+      }
+    }
+  }
+
+  /* The reply that is being written ends in a caret, as the design's "Streaming" has it. */
+  &.writing > :is(p, h3, h4, h5, h6):last-child::after,
+  &.writing > :is(ul, ol):last-child > li:last-child::after,
+  &.writing > blockquote:last-child > :last-child::after,
+  &.writing > .code-card:last-child code::after {
+    display: inline-block;
+    margin: 0 2px;
+    width: 2px;
+    height: 1em;
+    vertical-align: -0.1em;
+    background: var(--fg);
+    content: "";
+    animation: caret 0.85s ease infinite alternate;
+  }
+}
+.dark .prose input[type="checkbox"]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23191a1a' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
+@keyframes caret {
+  to {
+    opacity: 0.25;
+  }
+}
+/* What the composer's text names, in the ink of a reference (web/completion.tsx). */
+::highlight(slk-ref) {
+  color: var(--ref-ink);
+}
+
+/* The design's code card: the file's name and the button that copies, over the code in the colours of its language. */
+.code-card {
+  margin: 18px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--faint);
+  overflow: hidden;
+  figcaption {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid var(--line);
+    padding: 0 9px 0 16px;
+    height: 41px;
+    color: var(--mut);
+    font: 500 12px var(--font-mono);
+    letter-spacing: 0;
+    > svg {
+      width: 15px;
+      height: 15px;
+    }
+  }
+  pre {
+    padding: 15px 18px 17px;
+    overflow: auto;
+    color: var(--code);
+    white-space: pre;
+  }
+  code {
+    font: 400 13px / 1.62 var(--font-mono);
+    letter-spacing: 0;
+  }
+  @variant @phone {
+    pre {
+      padding: 13px 14px;
+    }
+    code {
+      font-size: calc(12.5px * var(--type-scale));
+      line-height: 1.58;
+    }
+  }
+}
+/* The kinds of a token that @tanstack/highlight tells apart, in the design's four colours. */
+.tok-keyword,
+.tok-tag,
+.tok-selector {
+  color: var(--kw);
+}
+.tok-function,
+.tok-attr,
+.tok-property {
+  color: var(--fn);
+}
+.tok-string,
+.tok-inserted {
+  color: var(--str);
+}
+.tok-type,
+.tok-number,
+.tok-literal {
+  color: var(--ty);
+}
+.tok-comment,
+.tok-meta {
+  color: var(--note);
+}
+.tok-deleted {
+  color: var(--red);
+}
+
+/*
+ * What the agent did with its tools (web/activity.tsx): the muted line of the design's "Focus thread" (its `.chain`),
+ * the line with a spinner of its "Composer" while the work is under way (its `.byline`), the list that the line opens
+ * (`.tasks`), with what a call did under its row (`.output`), and a diff as its "Diffs" draws one (`.rvDiff`).
+ */
+.activity {
+  color: var(--mut);
+  font: 400 13px / 1.5 var(--font-sans);
+  button,
+  .row {
+    display: flex;
+    align-items: center;
+    border-radius: 7px;
+    text-align: left;
+  }
+  :is(button, .output, .diff):focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+  button:hover {
+    color: var(--fg);
+  }
+  [aria-expanded="true"] > .lucide-chevron-right {
+    transform: rotate(90deg);
+  }
+  .spin {
+    width: 15px;
+    height: 15px;
+  }
+  > :is(button, .row) {
+    gap: 8px;
+    transition: color 0.16s;
+    min-height: 25px;
+    max-width: 100%;
+    .logo {
+      transform: translateY(-1px);
+      margin-right: 1px;
+      width: 16px;
+      height: 18px;
+      color: var(--fg);
+    }
+    > .lucide-chevron-right {
+      flex-shrink: 0;
+      margin-left: -4px;
+      width: 13px;
+      height: 13px;
+    }
+  }
+  /* Closed: quiet hairline capsule pill. */
+  &[data-activity="done"] > button {
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: var(--faint);
+    padding: 4px 10px 4px 8px;
+    font-size: 12.5px;
+    &:hover {
+      background: var(--soft);
+    }
+    &:not(:hover, :focus-visible, [aria-expanded="true"]) {
+      color: var(--mut);
+      .logo {
+        color: var(--note);
+      }
+    }
+  }
+  &[data-activity="working"] > :is(button, .row) {
+    gap: 9px;
+    min-height: 26px;
+    .logo {
+      transform: none;
+      margin: 0 0 2px;
+      width: 19px;
+      height: 19px;
+    }
+  }
+
+  .calls {
+    margin: 10px 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: var(--faint);
+    overflow: hidden;
+    > * + * {
+      border-top: 1px solid var(--line);
+    }
+    :is(button, .row) {
+      gap: 9px;
+      border-radius: 0;
+      padding: 8px 13px;
+      width: 100%;
+      min-height: 36px;
+      color: var(--fg);
+      > svg {
+        flex-shrink: 0;
+        width: 15px;
+        height: 15px;
+        color: var(--mut);
+      }
+      > .lucide-chevron-right {
+        opacity: 0.7;
+        width: 13px;
+        height: 13px;
+      }
+    }
+    button:hover {
+      background: var(--hover);
+    }
+    /* A row that opens nothing keeps the place of the others' chevron. */
+    .row {
+      padding-right: 26px;
+    }
+  }
+  /* What the model says a command is for: the first to give way where there is no room. */
+  .why {
+    flex-shrink: 100;
+    color: var(--note);
+    &::before {
+      content: "· ";
+    }
+  }
+  .calls .truncate:not(.why) {
+    flex-shrink: 1;
+    min-width: 3ch;
+  }
+  .detail {
+    flex-shrink: 0;
+    margin-left: auto;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--card);
+    padding: 1.5px 7px;
+    color: var(--mut);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    white-space: nowrap;
+    &.failed {
+      border-color: color-mix(in srgb, var(--red) 35%, var(--line));
+      color: var(--red);
+    }
+  }
+  .output {
+    margin: 0 12px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    padding: 10px 13px;
+    max-height: 320px;
+    overflow: auto;
+    color: var(--fg);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    .note {
+      color: var(--mut);
+    }
+  }
+  .terminal {
+    font: 12.5px / 1.6 var(--font-mono);
+  }
+  .error {
+    color: var(--red);
+  }
+
+  .diff {
+    margin: 0 12px 12px;
+  }
+
+  @variant @phone {
+    :is(.output, .diff) {
+      margin-left: 0;
+    }
+  }
+  @container (max-width: 410px) {
+    > button,
+    .calls {
+      font-size: 12px;
+    }
+    > button {
+      gap: 7px;
+    }
+    .calls {
+      padding-left: 10px;
+    }
+    /* A row says only that its call failed. */
+    .detail:not(.failed),
+    .why {
+      display: none;
+    }
+    .calls .detail:not(.failed) + .lucide-chevron-right {
+      margin-left: auto;
+    }
+  }
+}
+/*
+ * A diff, as the design's "Diffs" draws it (its `.rvDiff`): under a call of a reply that changed a file, and in the
+ * card of a permission to write or edit one outside the project's folder.
+ */
+:is(.activity, .permission, .record, .review) .diff {
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--bg);
+  max-height: 320px;
+  overflow: auto;
+  color: var(--fg);
+  font: 12.5px / 1.6 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  > div {
+    padding: 8px 0;
+    min-width: max-content;
+  }
+  > div > div {
+    display: grid;
+    grid-template-columns: 34px 34px 28px 1fr;
+    padding-right: 13px;
+  }
+  > div > div > span {
+    color: var(--note);
+    font-size: 11.5px;
+    text-align: right;
+    user-select: none;
+  }
+  > div > div > span:nth-child(3) {
+    font-size: 12.5px;
+    text-align: center;
+  }
+  code {
+    font-size: 12.5px;
+    white-space: pre;
+  }
+  .new {
+    background: color-mix(in srgb, var(--rgreen) 11%, var(--bg));
+    > :is(code, span:nth-child(3)) {
+      color: color-mix(in srgb, var(--rgreen) 72%, var(--fg));
+    }
+  }
+  .old {
+    background: color-mix(in srgb, var(--red) 10%, var(--bg));
+    > :is(code, span:nth-child(3)) {
+      color: color-mix(in srgb, var(--red) 76%, var(--fg));
+    }
+  }
+  /* Between two places of a file, and where the lines that are drawn end. */
+  .skip {
+    margin: 6px 0;
+    border-top: 1px dashed var(--line);
+  }
+  .more {
+    display: block;
+    padding: 0 13px 0 34px;
+    color: var(--mut);
+  }
+}
+:is(.activity, .permission, .record, .review) .diff {
+  @variant @phone {
+    font-size: calc(12px * var(--type-scale));
+    line-height: 1.58;
+    > div > div {
+      grid-template-columns: 26px 26px 22px 1fr;
+    }
+    > div > div > span:nth-child(3),
+    code {
+      font-size: inherit;
+    }
+  }
+}
+/*
+ * What a reply changed, and the side panel's Changes tab (web/changes.tsx), as the design's "Diffs" and its side panel
+ * draw them: a box for each file, its row a button that opens its diff, with its lines at the end, and on the card the
+ * button that marks it reviewed. A reviewed file's box is quieter.
+ */
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.62;
+  letter-spacing: normal;
+  [data-summary] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 2px;
+    color: var(--mut);
+    .branch-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--faint);
+      padding: 2px 8px;
+      overflow: hidden;
+      color: var(--fg);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    svg {
+      flex-shrink: 0;
+      width: 13px;
+      height: 13px;
+    }
+    .reviewed {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: auto;
+      font-size: 12px;
+      white-space: nowrap;
+      .bar {
+        display: inline-block;
+        border-radius: 99px;
+        background: var(--edge);
+        width: 44px;
+        height: 4px;
+        overflow: hidden;
+        > span {
+          display: block;
+          border-radius: 99px;
+          background: var(--pass);
+          height: 100%;
+          transition: width 0.2s;
+        }
+      }
+    }
+  }
+  .counts {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    b {
+      color: var(--green);
+      font-weight: inherit;
+    }
+    i {
+      color: var(--red);
+      font-style: normal;
+    }
+  }
+  [data-file] {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    overflow: hidden;
+  }
+  [data-file].done {
+    background: var(--faint);
+    color: var(--mut);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 9px 5px 8px;
+    > button {
+      display: flex;
+      align-items: center;
+      border-radius: 8px;
+      transition: background-color 140ms;
+      &:hover {
+        background: var(--hover);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: -2px;
+      }
+    }
+    > button:first-child {
+      flex: 1;
+      gap: 8px;
+      min-width: 0;
+      padding: 7px 8px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 480;
+      text-align: left;
+      > svg {
+        flex-shrink: 0;
+        width: 15px;
+        height: 15px;
+        color: var(--mut);
+      }
+      > svg:first-child {
+        width: 14px;
+        height: 14px;
+        transition: rotate 140ms;
+      }
+      &[aria-expanded="true"] > svg:first-child {
+        rotate: 90deg;
+      }
+      > :is(.counts, .end) {
+        margin-left: auto;
+        padding-left: 12px;
+      }
+    }
+  }
+  .end {
+    display: flex;
+    gap: 8px;
+    font-family: var(--font-sans);
+    font-weight: 400;
+  }
+  .mark {
+    flex-shrink: 0;
+    gap: 5px;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: var(--card);
+    padding: 4px 10px;
+    color: var(--mut);
+    font-size: 11.5px;
+    font-weight: 500;
+    &[aria-pressed="true"] {
+      border-color: color-mix(in srgb, var(--pass) 40%, transparent);
+      background: color-mix(in srgb, var(--pass) 10%, transparent);
+      color: var(--pass);
+    }
+    svg {
+      width: 13px;
+      height: 13px;
+    }
+  }
+  .ring {
+    width: 13px;
+    height: 13px;
+    border: 1.3px solid currentColor;
+    border-radius: 50%;
+  }
+  .diff {
+    border-width: 1px 0 0;
+    border-color: var(--line);
+    border-radius: 0;
+    max-height: none;
+  }
+  .note {
+    border-top: 1px solid var(--line);
+    padding: 9px 16px;
+    color: var(--mut);
+  }
+  .problem {
+    color: var(--red);
+  }
+  @variant @phone {
+    .mark {
+      padding: 7px;
+    }
+    .head > button:first-child > svg:not(:first-child) {
+      display: none;
+    }
+  }
+}
+/* Under the reply, after its text. */
+.review.card {
+  margin-top: 22px;
+}
+/* The tab: its title, what it says, then the files. */
+.changes {
+  .title {
+    display: flex;
+    align-items: baseline;
+    gap: 9px;
+    margin-bottom: 4px;
+    font-size: 15px;
+    font-weight: 560;
+    line-height: 1.5;
+    > span {
+      color: var(--mut);
+      font-size: 12.5px;
+      font-weight: 400;
+    }
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+    min-width: 0;
+    color: var(--mut);
+    font-size: 12.5px;
+    .branch-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border-radius: 7px;
+      background: var(--soft);
+      padding: 2.5px 8px;
+      min-width: 0;
+      overflow: hidden;
+      color: var(--fg);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      white-space: nowrap;
+      > svg {
+        flex-shrink: 0;
+        width: 12.5px;
+        height: 12.5px;
+      }
+    }
+    .counts {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 500;
+      b {
+        color: var(--green);
+        font-weight: inherit;
+      }
+      i {
+        color: var(--red);
+        font-style: normal;
+      }
+    }
+  }
+  .said {
+    margin: 0 0 14px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .said.problem {
+    color: var(--red);
+  }
+}
+
+/*
+ * The line of a reply that was stopped (web/thread.tsx), as the design's "Streaming" draws it once it is stopped (its
+ * `.wkStream`): the logo, "Stopped", how long the reply ran, and Resume.
+ */
+.stopped {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--faint);
+  padding: 8px 10px 8px 13px;
+  color: var(--mut);
+  font-size: 13px;
+  .logo {
+    margin: 0;
+    width: 17px;
+    height: 17px;
+    color: var(--fg);
+  }
+  .ran {
+    color: var(--note);
+    font-size: 12px;
+    letter-spacing: normal;
+    font-variant-numeric: tabular-nums;
+  }
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    border-radius: 99px;
+    background: var(--soft);
+    padding: 5px 11px;
+    color: var(--fg);
+    font-size: 12px;
+    font-weight: 520;
+    transition:
+      background-color 0.14s,
+      color 0.14s;
+    &:hover {
+      background: var(--hover);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 1px;
+    }
+    svg {
+      width: 13px;
+      height: 13px;
+    }
+  }
+  /* Why Resume was refused. */
+  + p {
+    margin-top: 4px;
+    color: var(--red);
+    font-size: 13px;
+    line-height: 1.5;
+    letter-spacing: normal;
+  }
+  @container (max-width: 600px) {
+    gap: 5px;
+    font-size: 12px;
+    button {
+      gap: 5px;
+    }
+  }
+}
+
+.spin {
+  line:first-child {
+    stroke-dasharray: 10 40;
+    stroke-dashoffset: 0;
+    animation: cadence-top 1.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  }
+  line:last-child {
+    stroke-dasharray: 10 40;
+    stroke-dashoffset: -7;
+    animation: cadence-bot 1.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  }
+}
+
+@keyframes cadence-top {
+  0% {
+    stroke-dasharray: 10 40;
+    stroke-dashoffset: 0;
+  }
+  28% {
+    stroke-dasharray: 14 40;
+    stroke-dashoffset: -3;
+  }
+  52% {
+    stroke-dasharray: 4.5 40;
+    stroke-dashoffset: -12.5;
+  }
+  76% {
+    stroke-dasharray: 13 40;
+    stroke-dashoffset: -2;
+  }
+  100% {
+    stroke-dasharray: 10 40;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes cadence-bot {
+  0% {
+    stroke-dasharray: 10 40;
+    stroke-dashoffset: -7;
+  }
+  28% {
+    stroke-dasharray: 4.5 40;
+    stroke-dashoffset: 0;
+  }
+  52% {
+    stroke-dasharray: 14 40;
+    stroke-dashoffset: 0;
+  }
+  76% {
+    stroke-dasharray: 13 40;
+    stroke-dashoffset: -2;
+  }
+  100% {
+    stroke-dasharray: 10 40;
+    stroke-dashoffset: -7;
+  }
+}
+
+/*
+ * A reply that failed (web/failure.tsx), as the design's "Errors" draws its card (`.rvCard.upload.failed`): the red
+ * outline, what failed in the colour of an error (`.rvTag`), a line on what Retry does, and Details (`.rvButtons`'s
+ * trigger), which opens the provider's message (`.rvLog`), beside Retry (`.rvPrimary`). Without the example's
+ * picture and progress bar, which are its upload's.
+ */
+.failure {
+  margin-top: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--card-shadow);
+  background: var(--card);
+  padding: 16px 18px 15px;
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--red) 12%, transparent);
+    padding: 3px 10px 3px 8px;
+    color: var(--rvError);
+    font-weight: 560;
+    font-size: 12px;
+    > svg {
+      flex-shrink: 0;
+      width: 13.5px;
+      height: 13.5px;
+      stroke-width: 2.1;
+    }
+  }
+  p {
+    margin: 12px 0 14px;
+    font-size: 13.5px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  code {
+    font: 0.9em var(--font-mono);
+  }
+  .problem {
+    margin-top: -6px;
+    color: var(--red);
+    font-size: 13px;
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 14px;
+    > div {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+  [aria-expanded] {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: -7px;
+    border-radius: 8px;
+    padding: 6.5px 8px;
+    color: var(--mut);
+    font-weight: 490;
+    font-size: 12.5px;
+    line-height: 1.5;
+    transition: background-color 0.14s;
+    &:hover {
+      background: var(--hover);
+      color: var(--fg);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 1px;
+    }
+    > svg {
+      width: 14px;
+      height: 14px;
+      transition: transform 0.16s;
+    }
+    &[aria-expanded="true"] > svg {
+      transform: rotate(90deg);
+    }
+  }
+  .log {
+    margin: 8px 0 0;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--faint);
+    padding: 10px 13px;
+    max-width: calc(100% - 8px);
+    max-height: 320px;
+    overflow: auto;
+    color: var(--mut);
+    font: 11.5px / 1.7 var(--font-mono);
+    letter-spacing: normal;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    &:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 1px;
+    }
+  }
+  @variant @phone {
+    padding: 16px;
+    .buttons {
+      gap: 3px;
+    }
+    [aria-expanded] {
+      padding-block: 8px;
+      font-size: 12px;
+    }
+  }
+  @container (max-width: 365px) {
+    padding: 13px;
+    .tag {
+      font-size: 12px;
+    }
+    [aria-expanded] {
+      padding-block: 7px;
+      font-size: 11.5px;
+    }
+  }
+}
+
+/*
+ * A permission (web/permission.tsx), as the design's "Permissions" draws it: the card that asks (its
+ * `.rvCard.approve`), with the box of the command (`.rvCode`), and the line it collapses to once it is decided
+ * (`.record`), which opens what was asked (`.rvHistory`). In a narrow frame the decided line uses the compact phone
+ * layout. Widths are relative to the thread's frame.
+ */
+.prose > :is(.permission, .record, .question) {
+  margin-top: 18px;
+  + * {
+    margin-top: 18px;
+  }
+  + :is(.permission, .record, .question) {
+    margin-top: 12px;
+  }
+}
+.permission,
+.record {
+  button:focus-visible,
+  .subject:focus-visible,
+  .diff:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+  /* What a write or an edit would change (web/change.tsx): 9 lines, and the box scrolls for more. */
+  .diff {
+    max-height: 240px;
+  }
+  .scope {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--mut);
+    font-weight: 400;
+    font-size: 12px;
+    > svg {
+      flex-shrink: 0;
+      width: 14px;
+      height: 14px;
+    }
+  }
+  /* The command, whole: it keeps its line breaks and its spaces, and a long one scrolls in the box. */
+  .unseen {
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--rvError) 14%, transparent);
+    color: var(--rvError);
+  }
+  .long {
+    margin-top: 6px;
+    color: var(--mut);
+    font: 12.5px / 1.5 var(--font-sans);
+  }
+  .subject {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--faint);
+    padding: 11px 13px;
+    max-height: 320px;
+    overflow: auto;
+    font: 12.5px / 1.55 var(--font-mono);
+    letter-spacing: -0.015em;
+    > svg {
+      flex-shrink: 0;
+      margin-top: 2px;
+      width: 15px;
+      height: 15px;
+      color: var(--mut);
+    }
+    code {
+      min-width: 0;
+      font-size: inherit;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+  }
+}
+.permission {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--card-shadow);
+  background: var(--card);
+  padding: 15px 18px 15px;
+  .tag {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--caution);
+    font-weight: 560;
+    font-size: 12px;
+    > svg {
+      flex-shrink: 0;
+      border-radius: 99px;
+      background: color-mix(in srgb, var(--tint) 14%, transparent);
+      padding: 3.5px;
+      width: 22px;
+      height: 22px;
+      stroke-width: 2;
+    }
+    .scope {
+      margin-left: auto;
+      max-width: 52%;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+    }
+  }
+  h3 {
+    margin: 10px 0 12px;
+    font: 400 clamp(20px, 2.8cqw, 23px) / 1.24 var(--font-serif);
+    letter-spacing: -0.024em;
+  }
+  p {
+    margin: 11px 0 14px;
+    color: var(--mut);
+    font-size: 13.5px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  strong {
+    color: var(--fg);
+    font-weight: 560;
+  }
+  .problem {
+    margin-top: -6px;
+    color: var(--red);
+    font-size: 13px;
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 7px;
+    margin-top: 14px;
+  }
+  @media (max-height: 820px) {
+    padding-block: 14px;
+    .buttons {
+      margin-top: 11px;
+    }
+  }
+  @media (max-height: 760px) {
+    padding-block: 12px;
+    .subject {
+      padding-block: 9px;
+    }
+  }
+}
+/* Quiet historical records: approved/declined permissions & answered questions recede cleanly into thread history. */
+.record {
+  --ink: var(--pass);
+  min-width: 0;
+  font: 13px / 1.45 var(--font-sans);
+  letter-spacing: -0.012em;
+  &[data-permission="declined"] {
+    --ink: var(--rvError);
+  }
+  > button {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    transition: background-color 0.14s;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--faint);
+    padding: 10px 13px;
+    width: 100%;
+    color: var(--mut);
+    line-height: 1.4;
+    text-align: left;
+    &:hover {
+      background: var(--soft);
+    }
+    > svg {
+      flex-shrink: 0;
+    }
+    > svg:first-child {
+      border-radius: 99px;
+      background: color-mix(in srgb, var(--ink) 14%, transparent);
+      padding: 5px;
+      width: 24px;
+      height: 24px;
+      color: var(--ink);
+      stroke-width: 2.1;
+    }
+    > .lucide-chevron-right {
+      transition: transform 0.16s;
+      margin-left: auto;
+      width: 14px;
+      height: 14px;
+      color: var(--hint);
+    }
+    &[aria-expanded="true"] > .lucide-chevron-right {
+      transform: rotate(90deg);
+    }
+  }
+  .words {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+    color: var(--fg);
+    overflow-wrap: anywhere;
+    > :first-child {
+      color: var(--mut);
+      font-weight: 430;
+      font-size: 12.5px;
+    }
+    > :last-child {
+      font-weight: 520;
+      font-size: 13.5px;
+      letter-spacing: -0.012em;
+      text-wrap: pretty;
+    }
+    b {
+      margin-right: 2px;
+      color: var(--fg);
+      font-weight: 560;
+    }
+  }
+  .asked {
+    margin: 10px 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    padding: 12px 14px;
+    > p:not(.long) {
+      margin: 10px 0 0;
+      color: var(--mut);
+    }
+    .scope {
+      margin-top: 8px;
+    }
+  }
+}
+.permission {
+  @variant @phone {
+    padding: 16px;
+    .subject {
+      font-size: 12px;
+    }
+    .buttons {
+      gap: 3px;
+    }
+  }
+}
+/* The phone design's decided line: quieter, and without the mark that it opens. */
+.record {
+  @variant @phone {
+    font-size: 13.5px;
+    > button {
+      align-items: center;
+      gap: 11px;
+      border-color: var(--line);
+      border-radius: 13px;
+      padding: 11px 13px;
+      line-height: 1.4;
+      > svg:first-child {
+        width: 24px;
+        height: 24px;
+        padding: 5px;
+        stroke-width: 2.1;
+      }
+      > .lucide-chevron-right {
+        display: block;
+        color: var(--hint);
+      }
+    }
+    .words {
+      gap: 1px;
+      > :first-child {
+        color: var(--mut);
+        font-weight: 430;
+        font-size: 12px;
+      }
+      > :last-child {
+        font-weight: 500;
+        font-size: 13.5px;
+        letter-spacing: -0.012em;
+      }
+      b {
+        margin: 0;
+        color: var(--fg);
+        font-weight: 560;
+      }
+    }
+    .subject {
+      font-size: 12px;
+    }
+  }
+}
+@container (max-width: 450px) {
+  .permission {
+    padding-inline: 13px;
+    h3 {
+      font-size: 21px;
+    }
+    .tag .scope {
+      max-width: 44%;
+      font-size: 11.5px;
+      > svg {
+        display: none;
+      }
+    }
+  }
+}
+@container (max-width: 365px) {
+  .permission {
+    padding: 13px;
+    .tag {
+      font-size: 12px;
+    }
+    .subject {
+      font-size: 11.5px;
+    }
+  }
+}
+
+/*
+ * A question (web/question.tsx), as the design's "Focus thread" draws it: the card that asks (`.decision form` in a
+ * `.record`), and the line it collapses to once it is answered (`.record.answered .recordBar`, drawn by `.record`
+ * above), which opens the options (`.earlier`). In a narrow frame both use the compact phone layout.
+ */
+.question {
+  min-width: 0;
+  font: 13px / 1.55 var(--font-sans);
+  letter-spacing: -0.012em;
+  form {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: var(--card-shadow);
+    background: var(--card);
+    padding: 16px 16px 14px;
+  }
+  fieldset {
+    margin: 0;
+    border: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  legend {
+    margin: 0 0 14px;
+    padding: 0 2px;
+    font: 400 clamp(20px, 3cqw, 23px) / 1.24 var(--font-serif);
+    letter-spacing: -0.024em;
+    overflow-wrap: anywhere;
+  }
+  .options {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--bg);
+    overflow: hidden;
+  }
+  label {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    cursor: pointer;
+    border-bottom: 1px solid var(--line);
+    padding: 11px 13px;
+    font-size: 13.5px;
+    overflow-wrap: anywhere;
+    transition: background-color 0.14s;
+    &:last-child {
+      border-bottom: 0;
+    }
+    @media (hover: hover) {
+      &:hover {
+        background: var(--hover);
+      }
+    }
+    &[data-chosen="true"] {
+      background: color-mix(in srgb, var(--human) 8%, var(--card));
+    }
+  }
+  input {
+    appearance: none;
+    flex-shrink: 0;
+    margin: 2px 0 0;
+    border: 1.5px solid var(--edge);
+    border-radius: 99px;
+    background: var(--card);
+    width: 17px;
+    height: 17px;
+    transition:
+      border-color 0.14s,
+      background-color 0.14s;
+    &:checked {
+      border-color: var(--human);
+      background: var(--human)
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+        center / 10px no-repeat;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+  }
+  strong {
+    display: block;
+    font-weight: 540;
+  }
+  small {
+    display: block;
+    margin-top: 2px;
+    color: var(--mut);
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+  .problem {
+    margin-top: 8px;
+    color: var(--red);
+    font-size: 13px;
+  }
+  .foot {
+    display: flex;
+    justify-content: end;
+    margin-top: 13px;
+  }
+}
+.dark .question input:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23191a1a' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
+.record[data-question] {
+  --ink: var(--human);
+  /* An answer in the user's own words, which can be long: three lines of it, and all of it when the card is opened. */
+  .words .typed {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    white-space: pre-wrap;
+  }
+  .earlier {
+    margin: 8px 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    padding: 4px 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+    li {
+      display: flex;
+      gap: 9px;
+      margin: 0;
+      padding: 8px 13px;
+      color: var(--mut);
+      & + li {
+        border-top: 1px solid var(--line);
+      }
+      &[data-chosen="true"] {
+        color: var(--fg);
+        font-weight: 500;
+      }
+      > svg,
+      > span:first-child {
+        flex-shrink: 0;
+        margin-top: 3px;
+        width: 14px;
+        height: 14px;
+        color: var(--pass);
+      }
+    }
+    small {
+      display: block;
+      color: var(--mut);
+      font-weight: 400;
+      font-size: 12px;
+    }
+    .typed {
+      white-space: pre-wrap;
+    }
+  }
+}
+.question {
+  @variant @phone {
+    font-size: 14px;
+    line-height: 1.45;
+    form {
+      border-radius: 15px;
+      padding: 14px 14px 12px;
+    }
+    legend {
+      margin-bottom: 11px;
+      font: 400 19px / 1.25 var(--font-serif);
+      letter-spacing: -0.02em;
+    }
+    label {
+      padding: 11px 12px;
+    }
+    small {
+      font-size: 13px;
+    }
+    .foot {
+      margin-top: 11px;
+    }
+  }
+}
+.record[data-question] {
+  @variant @phone {
+    > button {
+      border-color: var(--line);
+      > .lucide-chevron-right {
+        display: block;
+        color: var(--hint);
+      }
+    }
+    .words b {
+      color: var(--fg);
+    }
+  }
+}
+
+/* Waiting-question jump pill in the composer toolbar: crisp --human tinted capsule. */
+.ask-pill {
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--human) 28%, var(--line));
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--human) 10%, var(--card));
+  padding: 0 10px;
+  height: 28px;
+  color: var(--human);
+  font-weight: 540;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  @media (hover: hover) {
+    &:hover {
+      background: color-mix(in srgb, var(--human) 16%, var(--card));
+    }
+  }
+  &:not([data-place="above"], [data-place="below"]) {
+    display: none;
+  }
+  > span:first-child {
+    border-radius: 50%;
+    background: var(--human);
+    width: 6px;
+    height: 6px;
+  }
+  > svg {
+    width: 13px;
+    height: 13px;
+  }
+  &[data-place="above"] > svg {
+    rotate: 180deg;
+  }
+  .narrow {
+    display: none;
+  }
+}
+.ask-pill {
+  @variant @phone {
+    padding: 4px 10px;
+    height: auto;
+    font-size: 12.5px;
+    line-height: 1.45;
+    &:not([data-place="above"], [data-place="below"]) {
+      display: inline-flex;
+    }
+    > span:first-child {
+      width: 6.5px;
+      height: 6.5px;
+    }
+    > svg,
+    .wide {
+      display: none;
+    }
+    .narrow {
+      display: inline;
+    }
+  }
+}
+
+/* The prompt rail's dots: muted, darker for the prompt in view, and darkest under the pointer and the keyboard. */
+.prompt-rail button {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 7px;
+  width: 28px;
+  height: 25px;
+  &:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -3px;
+  }
+  span {
+    transition:
+      transform 0.14s,
+      background-color 0.14s;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--mut) 39%, var(--bg));
+    width: 5px;
+    height: 5px;
+  }
+  &[aria-current] span {
+    transform: scale(1.27);
+    background: var(--mut);
+  }
+  &:is(:hover, :focus-visible, [data-popup-open]) span {
+    transform: scale(1.55);
+    background: var(--fg);
+  }
+}
+
+/* Prompt rail hover tooltip: Liquid Glass card on compact widths, quiet margin note on wide screens. */
+.prompt-tip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  transform-origin: center;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  box-shadow: var(--tip-shadow);
+  background: color-mix(in srgb, var(--card) 94%, transparent);
+  padding: 13px 16px 14px;
+  width: max-content;
+  max-width: min(305px, 80vw);
+  color: var(--fg);
+  font-size: 13.5px;
+  font-weight: 440;
+  line-height: 1.5;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+  backdrop-filter: blur(18px);
+  > div[aria-hidden] {
+    display: none;
+  }
+  @media (min-width: 1220px) {
+    gap: 4px;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--bg);
+    padding: 6px 0 6px 10px;
+    max-width: min(270px, 50vw - 435px);
+    font-weight: 410;
+    backdrop-filter: none;
+  }
+}
+
+/* Load earlier / Load what was missed divider rows inside a thread document. */
+.load-more {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 24px;
+  &::before,
+  &::after {
+    flex: 1;
+    background: var(--line);
+    height: 1px;
+    content: "";
+  }
+  > button {
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    box-shadow: var(--card-shadow);
+    background: var(--card);
+    padding: 5px 14px;
+    color: var(--mut);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: normal;
+    &:hover {
+      background: var(--faint);
+      color: var(--fg);
+    }
+  }
+  &[data-gap] > button {
+    border-color: color-mix(in srgb, var(--tint) 35%, var(--line));
+    background: color-mix(in srgb, var(--tint) 9%, var(--card));
+    color: var(--caution);
+    &:hover {
+      background: color-mix(in srgb, var(--tint) 15%, var(--card));
+    }
+  }
+}
+
+/* Follow-up queue tray tucked over the composer card. */
+.composer-box {
+  position: relative;
+  transition:
+    border-color 180ms,
+    box-shadow 180ms;
+  border: 1px solid var(--frame);
+  border-radius: 18px;
+  box-shadow:
+    0 2px 6px #00000006,
+    0 8px 30px #00000005;
+  background: var(--card);
+  padding: 15px 13px 11px;
+  &:focus-within {
+    border-color: var(--hint);
+    box-shadow:
+      0 0 0 3px var(--hover),
+      0 6px 20px #00000005;
+  }
+  @media (max-height: 730px) {
+    padding: 10px 10px 9px;
+  }
+  @variant @phone {
+    border-color: var(--edge);
+    border-radius: 20px;
+    box-shadow: 0 1px 2px #0000000a;
+    padding: 11px 10px 8px;
+  }
+}
+.composer-field {
+  position: relative;
+  padding-inline: 6px;
+  min-height: 35px;
+  max-height: 16vh;
+  overflow-y: auto;
+  cursor: text;
+  outline: none;
+  font-size: 15px;
+  line-height: 22px;
+  letter-spacing: -0.008em;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  &::before {
+    position: absolute;
+    color: var(--note);
+    pointer-events: none;
+  }
+  &[data-empty="true"]::before {
+    content: attr(aria-placeholder);
+  }
+  @media (pointer: coarse) {
+    font-size: max(16px, calc(17px * var(--type-scale)));
+    line-height: 1.38;
+    letter-spacing: -0.01em;
+  }
+  @variant @phone {
+    min-height: 24px;
+    max-height: 30vh;
+    font-size: max(16px, calc(17px * var(--type-scale)));
+    line-height: 1.38;
+    letter-spacing: -0.01em;
+    &::before {
+      color: var(--hint);
+    }
+  }
+}
+.queue-tray {
+  margin: 0 14px -1px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background: var(--faint);
+  padding: 7px 9px 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1px 6px 5px;
+    color: var(--mut);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: -0.005em;
+  }
+  .send-all {
+    gap: 5px;
+    border-radius: 99px;
+    background: var(--soft);
+    padding: 3px 10px;
+    color: var(--fg);
+    font-size: 12px;
+    font-weight: 520;
+    &:hover {
+      background: var(--hover);
+    }
+    svg {
+      width: 11px;
+      height: 11px;
+    }
+  }
+  ol {
+    max-height: min(135px, 19vh);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    transition: background-color 0.14s;
+    border-radius: 9px;
+    padding: 2px 3px 2px 7px;
+    &:hover {
+      background: color-mix(in srgb, var(--card) 80%, transparent);
+    }
+    &[data-editing="true"] {
+      background: color-mix(in srgb, var(--human) 10%, var(--card));
+    }
+  }
+  .num {
+    flex-shrink: 0;
+    width: 20px;
+    color: var(--note);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sending {
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--pass) 12%, transparent);
+    padding: 1px 8px;
+    color: var(--pass);
+    font-size: 11px;
+    font-weight: 520;
+  }
+  @container (max-width: 600px) {
+    margin-inline: 8px;
+  }
+  @container (max-width: 425px) {
+    font-size: 12.5px;
+  }
+  @media (max-height: 730px) {
+    padding: 5px 9px 4px;
+    .head {
+      padding-bottom: 1px;
+    }
+    li {
+      padding-block: 0;
+    }
+  }
+}
+
+/* Immersive Apple Photos / Quick Look Liquid Glass lightbox (web/lightbox.tsx). */
+.lightbox-icon {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.9;
+  width: 16px;
+  height: 16px;
+}
+.lightbox {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  border: 0;
+  background: #0c0d0ee0;
+  padding: 0;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  color: #fff;
+  backdrop-filter: blur(28px) saturate(140%);
+  &::backdrop {
+    background: transparent;
+  }
+  .glass {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.14s;
+    border: 1px solid rgb(255 255 255 / 20%);
+    border-radius: 99px;
+    box-shadow:
+      0 6px 20px rgb(0 0 0 / 32%),
+      inset 0 1px 0 rgb(255 255 255 / 22%);
+    background: rgb(255 255 255 / 13%);
+    color: #fff;
+    backdrop-filter: blur(20px) saturate(170%);
+    &:hover {
+      background: rgb(255 255 255 / 20%);
+    }
+    &:focus-visible {
+      outline: 2px solid #fff;
+      outline-offset: 2px;
+    }
+  }
+  .bar {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: calc(env(safe-area-inset-top) + 16px) calc(env(safe-area-inset-right) + 20px) 12px
+      calc(env(safe-area-inset-left) + 20px);
+  }
+  .title {
+    gap: 10px;
+    padding: 0 14px;
+    min-width: 0;
+    height: 38px;
+    font-size: 13px;
+    font-weight: 520;
+    > span {
+      flex-shrink: 0;
+      color: rgb(255 255 255 / 65%);
+      font-size: 12px;
+      font-weight: 450;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  .actions {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    > .glass {
+      width: 38px;
+      height: 38px;
+    }
+  }
+  .stage {
+    position: relative;
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    padding: 8px calc(env(safe-area-inset-right) + 64px) 8px calc(env(safe-area-inset-left) + 64px);
+    min-height: 0;
+    > img {
+      border-radius: 12px;
+      box-shadow: 0 24px 70px rgb(0 0 0 / 55%);
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      touch-action: pan-y;
+      user-select: none;
+    }
+  }
+  .nav {
+    position: absolute;
+    top: 50%;
+    z-index: 10;
+    transform: translateY(-50%);
+    width: 44px;
+    height: 44px;
+    &.prev {
+      left: calc(env(safe-area-inset-left) + 20px);
+    }
+    &.next {
+      right: calc(env(safe-area-inset-right) + 20px);
+    }
+    .lightbox-icon {
+      width: 20px;
+      height: 20px;
+    }
+  }
+  .scrubber {
+    display: flex;
+    flex-shrink: 0;
+    justify-content: center;
+    padding: 8px calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 18px)
+      calc(env(safe-area-inset-left) + 16px);
+    > div {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid rgb(255 255 255 / 16%);
+      border-radius: 16px;
+      background: rgb(255 255 255 / 11%);
+      padding: 6px;
+      max-width: 100%;
+      overflow-x: auto;
+      backdrop-filter: blur(20px);
+    }
+    button {
+      flex-shrink: 0;
+      opacity: 0.55;
+      transition:
+        opacity 0.14s,
+        transform 0.14s,
+        border-color 0.14s;
+      border: 2px solid transparent;
+      border-radius: 9px;
+      width: 64px;
+      height: 40px;
+      overflow: hidden;
+      &:hover {
+        opacity: 0.85;
+      }
+      &:focus-visible {
+        opacity: 1;
+        outline: 2px solid #fff;
+        outline-offset: 2px;
+      }
+      &[aria-current="true"] {
+        transform: scale(1.04);
+        opacity: 1;
+        border-color: #fff;
+      }
+      img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+    }
+  }
+  @variant phone {
+    .stage {
+      padding-right: calc(env(safe-area-inset-right) + 12px);
+      padding-left: calc(env(safe-area-inset-left) + 12px);
+    }
+    .nav {
+      display: none;
+    }
+  }
+}

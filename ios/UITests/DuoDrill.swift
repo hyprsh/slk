@@ -1,0 +1,158 @@
+// The Duo drill of #25 and #58 in the simulator, against the shell: unfold, turn upright and back, bring the keyboard
+// up and down, and tap. It prints where the window, the page and its controls are (`SLK <name> <frame>`) and saves a
+// screenshot of each state to SLK_SHOTS. Nothing is sent: it opens `…` and focuses the composer only.
+// `TEST_RUNNER_SLK_LINK=<sign-in link> TEST_RUNNER_SLK_SHOTS=<folder> xcodebuild test …`
+import XCTest
+
+@MainActor
+final class DuoDrill: XCTestCase {
+  let app = XCUIApplication()
+  let shots = ProcessInfo.processInfo.environment["SLK_SHOTS"]
+
+  /** A part of the page or of the app's rail by its accessible name, whatever its role. */
+  func named(_ label: String) -> XCUIElement {
+    app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+  }
+
+  /** The app's own rail: native buttons in the status column. */
+  func rail(_ label: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch }
+
+  /** The Duo's rail (Apple Duo HIG): top navigation circle + vertical action capsule, overflow menu, Changes, Settings + Back. */
+  func railWorks() {
+    for label in ["Threads", "Review changes", "New thread", "Actions"] {
+      XCTAssertTrue(rail(label).waitForExistence(timeout: 5), label)
+    }
+    rail("Actions").tap()
+    XCTAssertTrue(named("Rename thread").waitForExistence(timeout: 3), "… overflow from the rail")
+    record("r1-rail-menu")
+    named("Settings").tap()
+    XCTAssertTrue(app.webViews.firstMatch.staticTexts["Providers"].waitForExistence(timeout: 5), "Settings")
+    XCTAssertTrue(rail("Back").waitForExistence(timeout: 3), "Back in rail on Settings")
+    record("r2-settings")
+    rail("Back").tap()
+    sleep(1)
+    XCTAssertFalse(app.webViews.firstMatch.staticTexts["Providers"].exists, "Back left Settings")
+    record("r3-back")
+    rail("Review changes").tap()
+    record("r4-changes")
+    rail("Threads").tap()
+    record("r5-threads")
+  }
+
+  func record(_ name: String) {
+    sleep(2)
+    let window = app.windows.firstMatch.frame
+    let page = app.webViews.firstMatch.frame
+    let more = named("Actions")
+    print("SLK \(name) window \(window) page \(page) actions \(more.exists ? "\(more.frame)" : "-")")
+    if let shots {
+      try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(shots)/\(name).png"))
+    }
+  }
+
+  /** Whether a real tap on `…` opens its sheet, and closes it again. */
+  func tapsLand(_ name: String) -> Bool {
+    let more = named("Actions")
+    guard more.waitForExistence(timeout: 5) else { return false }
+    more.tap()
+    let opened = named("Rename thread").waitForExistence(timeout: 3)
+    print("SLK \(name) taps \(opened ? "land" : "MISS")")
+    record("\(name)-sheet")
+    // Closed by a tap outside it, on the scrim.
+    if opened { app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.97)).tap() }
+    sleep(1)
+    return opened
+  }
+
+  /** Launches the app at `link`, and accepts iOS's question about notifications, which it asks once. */
+  func launch(_ link: String) {
+    app.launchArguments = ["-SLKLink", link]
+    app.launch()
+    let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+    if allow.waitForExistence(timeout: 3) { allow.tap() }
+  }
+
+  /** Where nothing answers, the app says so and offers Retry, in place of a blank page (#63). */
+  func testUnreachable() throws {
+    launch("https://127.0.0.1:1/")
+    XCTAssertTrue(app.staticTexts["Can't reach slk"].waitForExistence(timeout: 15))
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'does not answer'")).firstMatch.exists)
+    XCTAssertTrue(app.buttons["Retry"].exists)
+    record("u1-unreachable")
+    app.buttons["Retry"].tap()
+    XCTAssertTrue(app.staticTexts["Can't reach slk"].waitForExistence(timeout: 15), "still unreachable after Retry")
+  }
+
+  /** An iPhone without a hinge: upright, turned and back, the keyboard both ways, and taps after each. */
+  func testPhone() throws {
+    if XCUIDevice.shared.hinge != nil { throw XCTSkip("the Duo has its own drill") }
+    let link = try XCTUnwrap(ProcessInfo.processInfo.environment["SLK_LINK"], "TEST_RUNNER_SLK_LINK")
+    XCUIDevice.shared.orientation = .portrait
+    launch(link)
+    XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 20))
+    sleep(4)
+    record("p1-upright")
+    let upright = tapsLand("p1")
+    XCUIDevice.shared.orientation = .landscapeLeft
+    record("p2-turned")
+    let turned = tapsLand("p2")
+    XCUIDevice.shared.orientation = .portrait
+    record("p3-upright-again")
+    let message = app.webViews.firstMatch.descendants(matching: .any)
+      .matching(NSPredicate(format: "label == 'Message' OR placeholderValue BEGINSWITH 'Ask'")).firstMatch
+    XCTAssertTrue(message.waitForExistence(timeout: 5))
+    message.tap()
+    record("p4-keyboard-up")
+    app.webViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+    record("p5-keyboard-down")
+    let afterKeyboard = tapsLand("p5")
+    XCTAssertTrue(upright, "taps upright")
+    XCTAssertTrue(turned, "taps turned")
+    XCTAssertTrue(afterKeyboard, "taps after the keyboard")
+  }
+
+  func testDrill() throws {
+    if XCUIDevice.shared.hinge == nil { throw XCTSkip("no hinge: not a Duo") }
+    let link = try XCTUnwrap(ProcessInfo.processInfo.environment["SLK_LINK"], "TEST_RUNNER_SLK_LINK")
+    XCUIDevice.shared.orientation = .portrait
+    XCUIDevice.shared.hinge?.angle = 0
+    launch(link)
+    XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 20))
+    sleep(4)
+    record("1-closed")
+
+    // The open Duo's screen is wide by nature: `.portrait` holds it wide, `.landscapeLeft` upright.
+    XCUIDevice.shared.hinge?.angle = 180
+    XCUIDevice.shared.orientation = .portrait
+    record("2-open-wide")
+    railWorks()
+    XCUIDevice.shared.orientation = .landscapeLeft
+    record("3-open-upright")
+    XCUIDevice.shared.orientation = .portrait
+    record("4-open-wide-again")
+    let afterTurn = tapsLand("4")
+
+    // The keyboard: focus the composer, type, then tap away from it so it goes down.
+    let message = app.webViews.firstMatch.descendants(matching: .any)
+      .matching(NSPredicate(format: "label == 'Message' OR placeholderValue BEGINSWITH 'Ask'")).firstMatch
+    XCTAssertTrue(message.waitForExistence(timeout: 5))
+    message.tap()
+    record("5-keyboard-up")
+    app.typeText("x")
+    app.typeText(XCUIKeyboardKey.delete.rawValue)
+    app.webViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+    record("6-keyboard-down")
+    let afterKeyboard = tapsLand("6")
+
+    XCUIDevice.shared.orientation = .landscapeLeft
+    message.tap()
+    record("7-upright-keyboard-up")
+    app.webViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+    record("8-upright-keyboard-down")
+    let afterUpright = tapsLand("8")
+
+    XCTAssertTrue(afterTurn, "taps after turning")
+    XCTAssertTrue(afterKeyboard, "taps after the keyboard")
+    XCTAssertTrue(afterUpright, "taps after the keyboard upright")
+  }
+}

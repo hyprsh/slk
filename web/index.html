@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- The page is made smaller for an on-screen keyboard where the browser can do that; where it cannot, the frame
+         follows the visual viewport (web/composer.tsx). It covers the whole screen, and keeps what matters inside the
+         safe areas itself (web/styles.css). -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <title>slk</title>
+    <!-- Opened from the Home Screen, slk is an app of its own, without the browser's bars. The build links the
+         manifest and the icons (scripts/build.ts). -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <!-- The colour of the browser's and the system's bars: --bg of web/styles.css. The script below and
+         web/appearance.ts give both the appearance that is shown. -->
+    <meta name="theme-color" content="#fefefd" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#191a1a" media="(prefers-color-scheme: dark)" />
+    <!-- No name of a link is looked up before the link is followed: a reply's links are written by a model, and a
+         name can carry what the model read. -->
+    <meta http-equiv="x-dns-prefetch-control" content="off" />
+    <!-- The build writes the build of the client here (scripts/build.ts). The page gives it to the host, which has
+         the same one unless the browser kept an older page. -->
+    <meta name="slk-build" content="" />
+    <!-- Light or dark, before the first paint and before the style sheet, which the build links below: the choice
+         that was made on this device, or else the system's. web/appearance.ts decides the same once it runs. -->
+    <script>
+      var appearance;
+      try {
+        appearance = localStorage.getItem("slk-appearance");
+      } catch (error) {}
+      var dark = appearance ? appearance === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.classList.toggle("dark", dark);
+      for (var meta of document.querySelectorAll('meta[name="theme-color"]'))
+        meta.content = dark ? "#191a1a" : "#fefefd";
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

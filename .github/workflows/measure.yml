@@ -1,0 +1,39 @@
+name: Measure
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Measurement mode
+        type: choice
+        default: gate
+        options:
+          - gate
+          - quick
+          - full
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - name: Build
+        run: ./node_modules/.bin/bun run build
+      - name: Measure
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          case "$MODE" in
+            gate)  ./node_modules/.bin/bun scripts/measure.ts --gate ;;
+            quick) ./node_modules/.bin/bun scripts/measure.ts --quick ;;
+            full)  ./node_modules/.bin/bun scripts/measure.ts ;;
+            *)     echo "Unknown mode: $MODE" >&2; exit 1 ;;
+          esac

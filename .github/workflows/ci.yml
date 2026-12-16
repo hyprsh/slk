@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # Any Bun that reads bun.lock can run the install. Everything after it runs on the pinned Bun it installs.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - name: Format, lint, typecheck, dead code
+        run: |
+          ./node_modules/.bin/bun fmt --check
+          ./node_modules/.bin/bun run lint
+          ./node_modules/.bin/bun run check
+          ./node_modules/.bin/bun run knip
+      - name: Build
+        run: ./node_modules/.bin/bun run build
+      - name: Test (source)
+        run: SLK_BINARY= ./node_modules/.bin/bun test --parallel=3
+      - name: Test (AOT + Chrome + size gates)
+        run: SLK_BINARY=dist/slk SLK_CHROME=1 ./node_modules/.bin/bun test --parallel=3
+      - name: Test (no-AOT)
+        run: SLK_BINARY=dist/slk-noaot ./node_modules/.bin/bun test --parallel=3

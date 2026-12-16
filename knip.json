@@ -1,0 +1,15 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "host/main.ts",
+    "host/image-worker.ts",
+    "web/main.tsx",
+    "web/menu.tsx",
+    "web/sw.ts",
+    "web/styles.css",
+    "ios/asc.ts",
+    "test/**/*.test.ts"
+  ],
+  "project": ["host/**/*.ts", "web/**/*.{ts,tsx,css}", "scripts/**/*.ts", "test/**/*.ts", "ios/**/*.ts"],
+  "ignore": ["web/ui/**"]
+}

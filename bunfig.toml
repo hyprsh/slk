@@ -1,0 +1,70 @@
+# For the pinned Bun's tools. The documents are kept as they are written, and web/ui holds
+# shadcn's components as its CLI writes them.
+[fmt]
+printWidth = 120
+ignorePatterns = ["docs", "web/ui"]
+
+[lint]
+ignorePatterns = ["web/ui"]
+
+[lint.rules]
+# Keep type-aware linting focused on bug-catching rules (async, template, eval) without noisy `any`/style churn.
+"typescript/unbound-method" = "off"
+"typescript/no-unsafe-argument" = "off"
+"typescript/no-unsafe-assignment" = "off"
+"typescript/no-unsafe-call" = "off"
+"typescript/no-unsafe-member-access" = "off"
+"typescript/no-unsafe-return" = "off"
+"typescript/no-unnecessary-type-assertion" = "off"
+"typescript/no-base-to-string" = "off"
+"typescript/require-await" = "off"
+"typescript/prefer-promise-reject-errors" = "off"
+"typescript/no-redundant-type-constituents" = "off"
+"import/no-cycle" = "error"
+"import/no-restricted-paths" = ["error", {
+  zones = [
+    { target = "./web", from = "./host", except = ["./contract.ts", "./inbox.ts", "./failure-titles.ts", "./names.ts"], message = "web/ may only import shared modules from host/ (contract.ts, inbox.ts, failure-titles.ts, names.ts)." },
+    { target = "./host", from = "./web", message = "host/ must not import from web/." },
+    { target = "./host/contract.ts", from = "./host", message = "host/contract.ts must stay dependency-free." },
+    { target = "./host/names.ts", from = "./host", message = "host/names.ts must stay dependency-free." },
+    { target = "./host/inbox.ts", from = "./host", except = ["./contract.ts"], message = "host/inbox.ts may only import types from host/contract.ts." },
+    { target = "./host/failure-titles.ts", from = "./host", except = ["./contract.ts"], message = "host/failure-titles.ts may only import types from host/contract.ts." },
+  ],
+}]
+
+[[lint.overrides]]
+files = ["web/**/*.ts", "web/**/*.tsx"]
+[lint.overrides.rules]
+"no-restricted-imports" = ["error", {
+  patterns = [
+    { group = ["@earendil-works/*", "**/node_modules/@earendil-works/*"], message = "Only web/sync.ts may import from @earendil-works/* in the client." },
+  ],
+}]
+
+[[lint.overrides]]
+files = ["web/sync.ts"]
+[lint.overrides.rules]
+"no-restricted-imports" = "off"
+
+[[lint.overrides]]
+files = ["host/**/*.ts"]
+[lint.overrides.rules]
+"no-restricted-imports" = ["error", {
+  patterns = [
+    { group = ["@earendil-works/*", "**/node_modules/@earendil-works/*"], message = "Isolate @earendil-works/* behind host/{engine,providers,images,uploads,change}.ts." },
+  ],
+}]
+
+[[lint.overrides]]
+files = ["host/engine.ts", "host/providers.ts", "host/images.ts", "host/uploads.ts", "host/change.ts"]
+[lint.overrides.rules]
+"no-restricted-imports" = "off"
+
+[[lint.overrides]]
+files = ["test/**/*.ts"]
+[lint.overrides.rules]
+# @types/bun types expect(...).rejects matchers without Promise in some overloads, though they must be awaited.
+"typescript/await-thenable" = "off"
+
+[test]
+root = "test"
