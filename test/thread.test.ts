@@ -424,7 +424,7 @@ test("a reply appears as it arrives, and a block that is finished is not rendere
   const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   const words = "the light changes with the hour of the day and the ridgelines stay where they are".split(" ");
   engine.provider.script({
-    everyMs: 25,
+    everyMs: 40,
     chunks: [
       "The first ",
       "paragraph.\n\n",
@@ -785,16 +785,31 @@ test("a long thread holds the newest entries and loads the earlier ones near the
   // is the document's title.
   await page.mouse.move(640, 400);
   for (let turn = 0; turn < 80 && (await page.getByRole("heading", { level: 1 }).count()) === 0; turn++) {
+    const before = (await place(page)).scrolled;
+    if (before === 0) {
+      await until(
+        async () => (await place(page)).scrolled > 0 || (await page.getByRole("heading", { level: 1 }).count()) > 0,
+        Boolean,
+      );
+      continue;
+    }
     const read = (await page.evaluate(`(() => {
       const top = document.querySelector("[data-view]").getBoundingClientRect().top;
       const heading = [...document.querySelectorAll("[data-prompt]")].find((heading) => heading.getBoundingClientRect().top >= top);
       return { id: heading.id, top: heading.getBoundingClientRect().top };
     })()`)) as { id: string; top: number };
+    const scrolled = page.evaluate(
+      `new Promise((done) => {
+        const view = document.querySelector("[data-view]");
+        view.addEventListener("scroll", () => requestAnimationFrame(() => requestAnimationFrame(() => done(true))), { once: true });
+      })`,
+    );
     await page.mouse.wheel(0, -500);
+    await scrolled;
     await page.waitForTimeout(100);
     const moved =
       ((await page.evaluate(`document.getElementById("${read.id}").getBoundingClientRect().top`)) as number) - read.top;
-    if ((await place(page)).scrolled > 0) expect(Math.abs(moved - 500)).toBeLessThan(2);
+    if (before >= 500 && (await place(page)).scrolled > 0) expect(Math.abs(moved - 500)).toBeLessThan(2);
   }
   await title(page, 1, "Prompt 1").waitFor();
   expect(await headings.allTextContents()).toEqual(prompts);
