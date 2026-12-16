@@ -51,6 +51,11 @@ The App Store Connect key is `~/.appstoreconnect/private_keys/AuthKey_<id>.p8`; 
 cloud signing, so the Apple Distribution certificate is in the login keychain and the profile "slk App Store" in
 Xcode's folder. Each upload goes to internal TestFlight testing automatically.
 
+To automate TestFlight uploads on GitHub Actions ([`.github/workflows/ios-testflight.yml`](.github/workflows/ios-testflight.yml),
+runs on `xcode-27` every 2 months and on manual dispatch), configure these repository secrets: `SLK_HOST`, `SLK_TEAM`,
+`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY_BASE64`, `APPLE_DIST_CERT_P12_BASE64`, `APPLE_DIST_CERT_PASSWORD`, and
+`APPLE_PROVISIONING_PROFILE_BASE64`.
+
 ## Google AI Ultra sign-in
 
 Google lets each app sign in with an OAuth client of its own, and slk ships none, so the Google AI Ultra plan signs in

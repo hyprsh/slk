@@ -23,10 +23,10 @@ if [ "${1:-}" = testflight ]; then
   # Each upload needs a build number of its own.
   build=$(date -u +%Y%m%d%H%M)
   rm -rf build/slk.xcarchive build/export
-  # shellcheck disable=SC2086
   xcodebuild -project slk.xcodeproj -scheme slk -configuration Release -destination 'generic/platform=iOS' \
     -derivedDataPath build -archivePath build/slk.xcarchive DEVELOPMENT_TEAM="$SLK_TEAM" \
-    CURRENT_PROJECT_VERSION="$build" SLK_HOST="$SLK_HOST" $auth archive
+    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" PROVISIONING_PROFILE_SPECIFIER="slk App Store" \
+    CURRENT_PROJECT_VERSION="$build" SLK_HOST="$SLK_HOST" archive
   cat >build/export.plist <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
