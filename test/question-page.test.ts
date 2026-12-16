@@ -128,7 +128,7 @@ test("the composer's pill goes to the card, and what is typed while a question w
   await ask(engine, one);
   await waiting(page).waitFor();
   // At the end the card is in the view, and the pill is not shown.
-  expect(await pill(page).isVisible()).toBe(false);
+  await pill(page).waitFor({ state: "hidden" });
   expect(await field(page).getAttribute("aria-placeholder")).toBe("Answer the question…");
   await page.locator("[data-view]").evaluate((view) => {
     view.scrollTop = 0;

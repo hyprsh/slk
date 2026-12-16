@@ -14,7 +14,20 @@ const chrome = Boolean(process.env.SLK_CHROME);
 /** `test` of `bun:test` for a test that needs Chrome. */
 export const test = chrome ? always : always.skip;
 /** Chrome, for the tests of a file. Nothing where they are skipped. */
-export const launch = async () => (chrome ? chromium.launch({ channel: "chrome" }) : undefined) as Promise<Browser>;
+export const launch = async (): Promise<Browser> => {
+  if (!chrome) return undefined as unknown as Browser;
+  // Headless macOS CI runners have no display (CVDisplayLink fails) and Chrome can occasionally stall on startup.
+  const options = {
+    channel: "chrome" as const,
+    ...(process.env.CI ? { args: ["--disable-gpu"], timeout: 15_000 } : {}),
+  };
+  try {
+    return await chromium.launch(options);
+  } catch (error) {
+    if (!process.env.CI) throw error;
+    return await chromium.launch(options);
+  }
+};
 
 export const desktop = { width: 1280, height: 800 };
 export const phone = { width: 390, height: 844 };
