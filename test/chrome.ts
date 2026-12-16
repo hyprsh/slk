@@ -6,9 +6,8 @@ import { type Browser, type BrowserContextOptions, chromium, type Locator, type 
 import { until } from "./host.ts";
 
 /**
- * The tests in Chrome run where SLK_CHROME is set, and are skipped anywhere else. `bun run test:aot` sets it: they run
- * once, against dist/slk, the executable that ships. By hand, from source:
- * `SLK_CHROME=1 bun run test:source`.
+ * The tests in Chrome run where SLK_CHROME is set, and are skipped anywhere else. `bun run test` / `bun run test:all`
+ * sets it automatically when Chrome tests are selected. By hand, from source: `SLK_CHROME=1 bun run test:source`.
  */
 const chrome = Boolean(process.env.SLK_CHROME);
 /** `test` of `bun:test` for a test that needs Chrome. */

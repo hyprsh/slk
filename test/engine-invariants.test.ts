@@ -102,7 +102,7 @@ test("stateful invariant: real engine obeys inbox, ordering, archive, and projec
     expect(counts).toEqual({ needsYou: expectedNeedsYou, unread: expectedUnread });
   };
 
-  // Generate one deterministic-seed batch of 25 actions (runs fast across source, AOT, and no-AOT).
+  // Generate one deterministic-seed batch of 25 actions (runs fast across source and AOT).
   const actions = fc.sample(actionArb, { seed: 0x51a7_2026, numRuns: 25 });
   // Ensure at least one project and one thread exist first.
   const firstProj = await host.sync.createProject({ name: `P${++folderSeq}`, folder: makeFolder() });

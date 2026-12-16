@@ -12,15 +12,16 @@
     "fidelity": "bun scripts/fidelity.ts",
     "install-service": "bun scripts/install-service.ts",
     "remove-service": "bun scripts/remove-service.ts",
-    "test": "bun run --parallel --no-exit-on-error test:source test:aot test:noaot",
+    "test": "bun scripts/test.ts",
+    "test:all": "bun scripts/test.ts --all",
+    "test:unit": "bun scripts/test.ts --all --only unit",
     "test:source": "SLK_BINARY= bun test --parallel=4",
-    "test:aot": "SLK_BINARY=dist/slk SLK_CHROME=1 bun test --parallel=6",
-    "test:noaot": "SLK_BINARY=dist/slk-noaot bun test --parallel=4",
     "fmt": "bun fmt",
     "lint": "bun lint --no-script --type-aware --max-warnings=0",
     "check": "bun check && bun check -p web",
     "knip": "bun ./node_modules/.bin/knip --no-progress",
-    "verify": "bun fmt --check && bun run lint && bun run check && bun run knip && bun run build && bun scripts/measure.ts --gate && bun run test"
+    "verify": "bun scripts/verify.ts",
+    "verify:all": "bun scripts/verify.ts --all"
   },
   "devDependencies": {
     "@tailwindcss/node": "4.3.5",

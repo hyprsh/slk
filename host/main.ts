@@ -43,13 +43,10 @@ async function serve() {
   // Cookies are shared by all ports of a host name, and another program on this one may keep a token in a cookie too.
   // The name is of this token, so the two cannot overwrite each other.
   const cookie = `slk_${createHash("sha256").update(token).digest("hex").slice(0, 16)}`;
-  // The built client. dist/slk embeds dist/embed inside /$bunfs/; dist/slk-noaot sits beside dist/web;
-  // from source it reads dist/web (never an accidental leftover dist/embed on disk).
+  // The built client. dist/slk embeds dist/embed inside /$bunfs/; from source it reads dist/web
+  // (never an accidental leftover dist/embed on disk).
   const embedded = import.meta.dir.startsWith("/$bunfs/") ? join(import.meta.dir, "../dist/embed") : undefined;
-  const beside = join(import.meta.dir, "web");
-  const client = readClient(
-    embedded && existsSync(embedded) ? embedded : existsSync(beside) ? beside : join(import.meta.dir, "../dist/web"),
-  );
+  const client = readClient(embedded && existsSync(embedded) ? embedded : join(import.meta.dir, "../dist/web"));
   // SLK_TEST_PUSH, under SLK_TEST alone, names the origins of the tests' push services, which are not on the list of
   // those the host sends to: a comma between two.
   const testPush = (process.env.SLK_TEST && process.env.SLK_TEST_PUSH) || "";

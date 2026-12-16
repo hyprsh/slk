@@ -1,9 +1,7 @@
 // Runs the host for the tests: from source with the pinned Bun, or the executable that SLK_BINARY names.
-// `bun run test` runs the suite once for each: the scripts test:source, test:aot (SLK_BINARY=dist/slk) and test:noaot
-// (SLK_BINARY=dist/slk-noaot), with `bun run --parallel --no-exit-on-error`: the three at once, each line of the output
-// starting with the name of the run it comes from, and each run's files in worker processes of their own. So no
-// test may take a fixed port or a fixed file: every host has its own folder and port 0. The tests that need a browser
-// run in test:aot alone (test/chrome.ts).
+// `bun run test` runs affected tests against dist/slk (or all tests with `bun run test:all`), in parallel worker
+// processes. So no test may take a fixed port or a fixed file: every host has its own folder and port 0. The tests
+// that need a browser run when SLK_CHROME is set (test/chrome.ts).
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +11,8 @@ import { connect, type Store, type SyncOptions } from "../web/sync.ts";
 
 const binary = process.env.SLK_BINARY;
 export const command = binary ? [resolve(binary)] : [process.execPath, resolve(import.meta.dir, "../host/main.ts")];
+/** Cached `<meta name="slk-build">` hash for this test worker's host binary. */
+let cachedBuild: string | undefined;
 
 // Every host gets a new empty folder. It runs in it, so that nothing it needs can come from the folder it runs in. Its
 // data folder (SLK_HOME) is `data` in it, and its home is the folder itself, so that no test can reach the real ~/.slk,
@@ -29,6 +29,8 @@ export const environment = (folder: string) => ({
   HOME: folder,
   SLK_HOME: join(folder, "data"),
   TMPDIR: folder,
+  NO_COLOR: "1",
+  FORCE_COLOR: undefined,
 });
 
 /** Runs the host with `args` until it exits. `wrote` lists what it left in its folder. */
@@ -65,7 +67,7 @@ export async function until<T>(read: () => T | Promise<T>, done: (value: T) => b
   for (;;) {
     const value = await read();
     if (done(value)) return value;
-    await Bun.sleep(5);
+    await Bun.sleep(2);
   }
 }
 
@@ -117,8 +119,8 @@ export async function startHost(
       `the host printed ${JSON.stringify(line)} and wrote ${JSON.stringify(link)}, not its address and link`,
     );
   }
-  // The build of the client, as the client reads it: from its page.
-  const build = /<meta name="slk-build" content="([^"]+)"/.exec(await (await fetch(url)).text())![1]!;
+  // The build of the client, as the client reads it: from its page (cached per worker since the binary is fixed).
+  const build = (cachedBuild ??= /<meta name="slk-build" content="([^"]+)"/.exec(await (await fetch(url)).text())![1]!);
   /** The cookie of a browser that signed in. */
   const cookie = `slk_${createHash("sha256").update(token).digest("hex").slice(0, 16)}=${token}`;
 

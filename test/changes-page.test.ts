@@ -216,7 +216,7 @@ test("without git the Changes tab shows the thread's own writes and edits", asyn
   await run(engine, thread, "Review the journal", sceneEdit, call("bash", { command: "echo made > made.txt" }));
   const page = await signedIn(engine, `/thread/${thread.id}`);
   // Without git the card has no branch.
-  expect(await cards(page).locator("[data-summary]").innerText()).toBe("1 file\n+2\n0 / 1 reviewed");
+  expect(await drawnText(cards(page).locator("[data-summary]"))).toBe("1 file\n+2\n0 / 1 reviewed");
   await header(page).getByRole("button", { name: "Open side panel" }).click();
   const tab = panel(page);
   await tab.getByText("No git here: the changes are this thread's own writes and edits.").waitFor();

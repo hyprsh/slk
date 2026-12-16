@@ -1,6 +1,5 @@
-// `bun run build` builds the client into dist/web and compresses it, then compiles the host with the client embedded
-// into two executables: dist/slk, compiled ahead of time with the release flags, and
-// dist/slk-noaot, the fallback that runs the same code without the ahead-of-time compiler.
+// `bun run build` builds the client into dist/web and compiles the host with the client embedded into dist/slk
+// ahead of time with the release flags.
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -243,13 +242,3 @@ const notes = own.filter((place) => !place.fix.startsWith("Nothing to fix")).len
 console.log(
   `  explain: no warnings in slk's own code, ${notes} note(s). \`bun compile --explain host/main.ts\` lists them.`,
 );
-
-// Bytecode as ESM: --bytecode alone makes the bundle CommonJS, and the host uses import.meta. Without --trim, which is
-// experimental.
-compile("dist/slk-noaot", "dist/web", [
-  "--no-aot",
-  "--production",
-  "--bytecode",
-  "--format=esm",
-  "--disallow-code-generation-from-strings",
-]);
