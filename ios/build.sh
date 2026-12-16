@@ -19,7 +19,7 @@ if [ "${1:-}" = testflight ]; then
     *) echo "SLK_HOST must be an https:// URL" >&2; exit 1 ;;
   esac
   key="$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
-  auth="-allowProvisioningUpdates -authenticationKeyPath $key -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
+  test -f "$key" || { echo "missing App Store Connect key at $key" >&2; exit 1; }
   # Each upload needs a build number of its own.
   build=$(date -u +%Y%m%d%H%M)
   rm -rf build/slk.xcarchive build/export
@@ -32,7 +32,7 @@ if [ "${1:-}" = testflight ]; then
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>method</key><string>app-store-connect</string>
-  <key>destination</key><string>upload</string>
+  <key>destination</key><string>export</string>
   <key>teamID</key><string>$SLK_TEAM</string>
   <!-- An App Manager key may not use Apple's cloud signing: the distribution certificate is in the login keychain and
        its profile "slk App Store" in Xcode's folder, both made with the key (#59). -->
@@ -42,9 +42,9 @@ if [ "${1:-}" = testflight ]; then
   <key>testFlightInternalTestingOnly</key><true/>
 </dict></plist>
 EOF
-  # shellcheck disable=SC2086
   xcodebuild -exportArchive -archivePath build/slk.xcarchive -exportOptionsPlist build/export.plist \
-    -exportPath build/export $auth
+    -exportPath build/export
+  xcrun altool --upload-app -f build/export/slk.ipa -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
   echo "uploaded build $build"
 else
   xcodebuild -project slk.xcodeproj -scheme slk -configuration Debug -destination 'generic/platform=iOS Simulator' \
