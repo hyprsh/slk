@@ -243,9 +243,8 @@ function paths(out: Buffer): string[] {
   return all;
 }
 
-/** The output of a git command that must work once the folder is known to be a repository's. */
-async function listed(folder: string, args: readonly string[]): Promise<Buffer> {
-  const run = await git(folder, args, mostListed);
+/** The output of a git command that must have worked once the folder is known to be a repository's. */
+function listed(run: Awaited<ReturnType<typeof git>>): Buffer {
   if (run?.over) throw new Error("The folder has too many files to list its changes.");
   if (!run || run.code !== 0) throw new Error("The folder's changes cannot be listed: git failed.");
   return run.out;
@@ -273,20 +272,69 @@ function scan(folder: string, home: string): Promise<Scan | undefined> {
 /** The scans under way, by folder. */
 const scans = new Map<string, Promise<Scan | undefined>>();
 
-async function scanAnew(folder: string, home: string, ends: number): Promise<Scan | undefined> {
-  const where = await git(folder, ["rev-parse", "--is-inside-work-tree", "--git-path", "index"], 64 * 1024);
-  if (!where || where.over || where.code !== 0) return undefined;
-  const [inside, indexPath] = where.out.toString("utf8").split("\n");
-  if (inside !== "true" || !indexPath) return undefined;
-  const [ref, head, tree, index, others] = await Promise.all([
+/** The files of a folder that are scanned next, together: those asked for while the scan before is under way. */
+type Batch = { paths: Set<string>; begun: boolean; scan: Promise<Scan | undefined> };
+/** The newest batch of each folder. */
+const batches = new Map<string, Batch>();
+/** The files of a batch at most, and the characters of a path in one: the system bounds git's arguments to 1 MB. */
+const mostBatched = 100;
+const mostNamed = 1024;
+
+/**
+ * Scans one file of the folder, which costs the same however many files the folder has. Files asked for at once, as a
+ * tab with many open does, share their scans.
+ */
+function scanFile(folder: string, home: string, path: string): Promise<Scan | undefined> {
+  const last = batches.get(folder);
+  if (last && !last.begun && last.paths.size < mostBatched) {
+    last.paths.add(path);
+    return last.scan;
+  }
+  const paths = new Set([path]);
+  const begin = () => {
+    batch.begun = true;
+    return scanAnew(folder, home, performance.now() + listingMs, paths);
+  };
+  const batch: Batch = {
+    paths,
+    begun: false,
+    scan: (last?.scan ?? Promise.resolve()).then(begin, begin).finally(() => {
+      if (batches.get(folder) === batch) batches.delete(folder);
+    }),
+  };
+  batches.set(folder, batch);
+  return batch.scan;
+}
+
+/** Scans the folder, or with `only` those paths of it. */
+async function scanAnew(
+  folder: string,
+  home: string,
+  ends: number,
+  only?: ReadonlySet<string>,
+): Promise<Scan | undefined> {
+  const at = only ? ["--", ...only] : [];
+  const [where, ref, head, tree, index, others] = await Promise.all([
+    git(folder, ["rev-parse", "--is-inside-work-tree", "--git-path", "index"], 64 * 1024),
     git(folder, ["symbolic-ref", "--quiet", "HEAD"], 64 * 1024),
     git(folder, ["rev-parse", "--quiet", "--verify", "HEAD^{commit}"], 64 * 1024),
     // Without `-l`: avoids opening every blob header in `.git/objects` (10x+ faster on large repos); sizes of the
     // handful of candidate changed files are fetched in one `cat-file --batch-check` below.
-    git(folder, ["ls-tree", "-r", "-z", "HEAD"], mostListed),
-    listed(folder, ["ls-files", "-s", "--debug", "-z"]),
-    listed(folder, ["ls-files", "-z", "--others", "--exclude-standard"]),
+    git(folder, ["ls-tree", "-r", "-z", "HEAD", ...at], mostListed),
+    git(folder, ["ls-files", "-s", "--debug", "-z", ...at], mostListed),
+    // With `.git`, which it never lists: git forgets what it keeps outside the folder that all the paths share, and
+    // then takes another repository's folder for one of this one's, or the other way round.
+    git(folder, ["ls-files", "-z", "--others", "--exclude-standard", ...at, ...(only ? [".git"] : [])], mostListed),
   ]);
+  if (!where || where.over || where.code !== 0) return undefined;
+  const [inside, indexPath] = where.out.toString("utf8").split("\n");
+  if (inside !== "true" || !indexPath) return undefined;
+  let slice = performance.now();
+  const breathe = async () => {
+    if (performance.now() - slice <= 10) return;
+    await pause();
+    slice = performance.now();
+  };
   const full = ref?.code === 0 ? ref.out.toString("utf8").trim() : undefined;
   const kept = new Map<string, Kept>();
   if (head?.code !== 0) {
@@ -298,6 +346,7 @@ async function scanAnew(folder: string, home: string, ends: number): Promise<Sca
     if (tree?.over) throw new Error("The folder has too many files to list its changes.");
     if (!tree || tree.code !== 0) throw new Error("The folder's changes cannot be listed: git failed.");
     for (const line of paths(tree.out)) {
+      await breathe();
       const found = /^(\d{6}) (\w+) ([0-9a-f]+)\t(.*)$/s.exec(line);
       // Not a folder of another repository (a submodule): its files are its own.
       if (!found || found[2] !== "blob") continue;
@@ -309,7 +358,8 @@ async function scanAnew(folder: string, home: string, ends: number): Promise<Sca
   const conflicted: string[] = [];
   const entry =
     /(\d{6}) ([0-9a-f]+) (\d)\t([^\0]*)\0 {2}ctime: (\d+):(\d+)\n {2}mtime: (\d+):(\d+)\n {2}dev: \d+\tino: (\d+)\n {2}uid: \d+\tgid: \d+\n {2}size: (\d+)\tflags: [0-9a-f]+\n/g;
-  for (const found of index.toString("utf8").matchAll(entry)) {
+  for (const found of listed(index).toString("utf8").matchAll(entry)) {
+    await breathe();
     if (found[1] === "160000") continue;
     if (found[3] !== "0") {
       conflicted.push(found[4]!);
@@ -328,7 +378,7 @@ async function scanAnew(folder: string, home: string, ends: number): Promise<Sca
   // A file changed in the same moment as the index was written can look as git took it in: git reads it, and so does
   // this (git's "racily clean").
   const written = statSync(resolve(folder, indexPath), { bigint: true, throwIfNoEntry: false })?.mtimeNs ?? 0n;
-  const untracked = paths(others);
+  const untracked = paths(listed(others));
   const data = dataFolderPrefix(folder, home);
   const read = readerOf(folder, home);
   const all = [...new Set([...kept.keys(), ...indexed.keys(), ...conflicted, ...untracked])];
@@ -336,7 +386,6 @@ async function scanAnew(folder: string, home: string, ends: number): Promise<Sca
   all.sort();
   const files: Found[] = [];
   let more = false;
-  let slice = performance.now();
   // Process candidate changes in bounded chunks so bulk modifications/deletions stop right at `mostFiles` without
   // feeding tens of thousands of OIDs into `cat-file --batch-check`.
   const batchLimit = mostFiles + 1;
@@ -346,11 +395,10 @@ async function scanAnew(folder: string, home: string, ends: number): Promise<Sca
     const flush = i === all.length || batch.length >= batchLimit;
     if (!flush) {
       const path = all[i]!;
+      // A path that is a folder now has git list what is in it.
+      if (only && !only.has(path)) continue;
       if (performance.now() > ends) throw new Error("Listing the folder's changes took too long.");
-      if (performance.now() - slice > 10) {
-        await pause();
-        slice = performance.now();
-      }
+      await breathe();
       // A path that is not UTF-8 cannot be opened by the name it was given here.
       if ((data && (path.startsWith(data) || `${path}/` === data)) || path.includes("\uFFFD")) continue;
       const before = kept.get(path);
@@ -377,10 +425,7 @@ async function scanAnew(folder: string, home: string, ends: number): Promise<Sca
     }
     for (const { path, before, stat } of batch) {
       if (performance.now() > ends) throw new Error("Listing the folder's changes took too long.");
-      if (performance.now() - slice > 10) {
-        await pause();
-        slice = performance.now();
-      }
+      await breathe();
       // Read to be compared only when its size is the last commit's: otherwise it changed.
       const now = read(path, before && Number(stat?.size) === before.size ? mostHashed : 0);
       let status: FileStatus;
@@ -535,7 +580,12 @@ export async function folderFile(
   const real = realFolder(folder, home);
   const notListed = new Error("This file has no change in the thread's folder.");
   if (real === undefined) throw notListed;
-  const found = await scan(real, home);
+  // Only a path as the list writes one: git would follow `..` out of the folder, and cannot be given a NUL.
+  if (path.includes("\0") || path.split("/").some((part) => part === "" || part === "." || part === ".."))
+    throw notListed;
+  // git on a Mac composes the characters of a path it is given, so one that is not composed is looked for among all.
+  const named = path.length <= mostNamed && path === path.normalize("NFC");
+  const found = await (named ? scanFile(real, home, path) : scan(real, home));
   if (!found) return ownFile(real, path, await own(path));
   const file = found.files.find((one) => one.path === path);
   if (!file) throw notListed;

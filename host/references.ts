@@ -3,10 +3,20 @@
 // in the thread's folder's `.agents/skills`, and slk's own, house-style, is in the executable. Completion lists them
 // and the files of a thread's folder; host/engine.ts gives the model what a prompt names. Without pi-durable:
 // host/engine.ts asks here.
-import { closeSync, constants, type Dirent, fstatSync, openSync, readdirSync, realpathSync, statSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  type Dirent,
+  existsSync,
+  fstatSync,
+  openSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, sep } from "node:path";
+import { isAbsolute, join, sep } from "node:path";
 import type { FileList, Named } from "./contract.ts";
 import { dataFolderPrefix, isDataFile, readFd, realTarget, toolPath, within } from "./gate.ts";
 import houseStyleFile from "./house-style.md" with { type: "text" };
@@ -418,6 +428,23 @@ async function gitFiles(folder: string): Promise<string[] | undefined> {
   return files.length > mostListedFiles ? files.slice(0, mostListedFiles) : files;
 }
 
+/** What every command is given: no program of the repository's, no transport, and paths as they are, not patterns. */
+const gitOptions = ["-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "--literal-pathspecs"];
+
+/**
+ * git's own executable. On a Mac `git` is a stand-in that looks for it at every start, which takes as long as a short
+ * command itself. Looked for again when it is gone, as after an update of Xcode; `git` when it is not where git says.
+ */
+let program: string | undefined;
+function gitProgram(): string {
+  if (program === undefined || (program !== "git" && !existsSync(program))) {
+    const found = Bun.spawnSync(["git", "--exec-path"], { env: gitEnv(), stderr: "ignore", timeout: listingMs });
+    const real = join(found.stdout.toString().trim(), "git");
+    program = isAbsolute(real) && existsSync(real) ? real : "git";
+  }
+  return program;
+}
+
 /**
  * Runs git in `folder` with `args`, to list and to read what it keeps, and never to run a program that the
  * repository's configuration names, which the agent writes without asking in the thread's folder: its own
@@ -436,7 +463,7 @@ export async function git(
 ): Promise<{ code: number; out: Buffer; over: boolean } | undefined> {
   let run: Bun.Subprocess<"pipe" | "ignore", "pipe", "ignore">;
   try {
-    run = Bun.spawn(["git", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", ...args], {
+    run = Bun.spawn([gitProgram(), ...gitOptions, ...args], {
       cwd: folder,
       stdin: input === undefined ? "ignore" : "pipe",
       stdout: "pipe",

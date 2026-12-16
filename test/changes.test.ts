@@ -4,7 +4,7 @@
 // repository in its own folder.
 import { expect, test } from "bun:test";
 import { chmodSync, linkSync, mkdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { FileDiff, FolderChanges, Reviewed, Thread } from "../host/contract.ts";
 import type { TranscriptView } from "../web/sync.ts";
 import { rawClient as client, start } from "./engine.ts";
@@ -279,6 +279,98 @@ test("the changes of a folder in git are what it holds that its last commit does
   // Detached from a branch: none.
   git("update-ref", "--no-deref", "HEAD", git("rev-parse", "HEAD").out.trim());
   expect(await page.ask("branch", { thread: thread.id })).toEqual({ result: null });
+  page.close();
+});
+
+test("a file's change is found by its name alone, whatever the name, also when many are asked for at once", async () => {
+  await using host = await start();
+  const project = await host.project();
+  const { folder } = project;
+  const thread = await host.thread(project);
+  const git = gitIn(host, folder);
+  const write = (name: string, content: string) => {
+    mkdirSync(dirname(join(folder, name)), { recursive: true });
+    writeFileSync(join(folder, name), content);
+  };
+  git("init", "-q", "-b", "main");
+  // As a repository made on Linux keeps it, whose names git does not compose.
+  git("config", "core.precomposeunicode", "false");
+  // Names that are patterns or words of git's, beside the files that the patterns would match.
+  const names = ["[id]/page.ts", "i/page.ts", "a*.txt", "ab.txt", ":(top)x", "-r", "e\u0301.txt", "two\nlines.txt"];
+  for (const name of names) write(name, "old\n");
+  write("was-file", "old\n");
+  write(".gitignore", "ignored/\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "first");
+  git("config", "core.precomposeunicode", "true");
+  for (const name of names) write(name, `new ${name.length}\n`);
+  rmSync(join(folder, "was-file"));
+  write("was-file/inside.txt", "in\n");
+  write("ignored/secret.txt", "SECRET\n");
+  write("nested/theirs.txt", "SECRET\n");
+  gitIn(host, join(folder, "nested"))("init", "-q");
+
+  const page = await client(host);
+  const { files } = (await page.ask("changes", { thread: thread.id })).result as FolderChanges;
+  const listed = files.map((file) => file.path);
+  // git composes the names it finds in the folder, so one that it keeps as it was is there under both.
+  expect(listed).toEqual([...names, "\u00e9.txt", "was-file", "was-file/inside.txt"].sort());
+  const ask = (path: string) => page.ask("changesFile", { thread: thread.id, path });
+  const answers = await Promise.all(listed.map(ask));
+  for (const [i, { path, status, size }] of files.entries()) {
+    expect(answers[i]).toMatchObject({ result: { path, status, size, hidden: "" } });
+  }
+  for (const name of names) {
+    const { patch } = answers[listed.indexOf(name)]!.result as FileDiff;
+    expect(patch).toBe(`@@ -1,1 +1,1 @@\n-old\n+new ${name.length}\n`);
+  }
+  // Not a folder, what git ignores, another repository's, or another spelling of a path.
+  const others = ["[id]", "ignored/secret.txt", "nested/theirs.txt", "./ab.txt", "i/../ab.txt", "i//page.ts", "*"];
+  for (const answer of await Promise.all(others.map(ask))) {
+    expect(answer).toEqual({ error: "This file has no change in the thread's folder." });
+  }
+  expect(JSON.stringify(page.received)).not.toContain("SECRET");
+  page.close();
+});
+
+test("a file asked for alone is found as the list finds it, and a path that git cannot take fails no other", async () => {
+  await using host = await start();
+  const project = await host.project();
+  const { folder } = project;
+  const thread = await host.thread(project);
+  const git = gitIn(host, folder);
+  const write = (name: string, content: string) => {
+    mkdirSync(dirname(join(folder, name)), { recursive: true });
+    writeFileSync(join(folder, name), content);
+  };
+  git("init", "-q");
+  write("a.txt", "old\n");
+  write("vendor/a.txt", "old\n");
+  git("add", ".");
+  // Another repository's folder, which is not checked out as one.
+  git("update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},sub`);
+  git("commit", "-q", "-m", "first");
+  // A repository in a folder whose files this one keeps: they stay this one's.
+  gitIn(host, join(folder, "vendor"))("init", "-q");
+  write("a.txt", "new\n");
+  write("vendor/lib/new.txt", "new\n");
+  write("sub/deep/f.txt", "theirs\n");
+
+  const page = await client(host);
+  const { files } = (await page.ask("changes", { thread: thread.id })).result as FolderChanges;
+  expect(files.map((file) => file.path)).toEqual(["a.txt", "vendor/lib/new.txt"]);
+  const ask = (path: string) => page.ask("changesFile", { thread: thread.id, path });
+  const notListed = { error: "This file has no change in the thread's folder." };
+  // One at a time: those asked for together are looked for together.
+  expect(await ask("vendor/lib/new.txt")).toMatchObject({
+    result: { status: "added", patch: "@@ -0,0 +1,1 @@\n+new\n" },
+  });
+  expect(await ask("sub/deep/f.txt")).toEqual(notListed);
+  // Together with one that no program can be given.
+  const [first, nul, last] = await Promise.all(["a.txt", "x\0", "a.txt"].map(ask));
+  expect(first).toMatchObject({ result: { status: "modified" } });
+  expect(nul).toEqual(notListed);
+  expect(last).toMatchObject({ result: { status: "modified" } });
   page.close();
 });
 

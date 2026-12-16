@@ -516,7 +516,7 @@ export type Calls = {
    * the tab opens, after `changed` names the folder, and when the page becomes visible: nothing watches the folder.
    */
   changes: { args: { thread: string }; result: FolderChanges };
-  /** One file of what `changes` lists, with its diff: asked when it is opened. Refused for a file it does not list. */
+  /** One file of what `changes` lists, with its diff: asked when it is opened. Refused for a file without a change. */
   changesFile: { args: { thread: string; path: string }; result: FileDiff };
   /** The branch of a thread's folder, for the inline card: `null` when it is in no repository of git's or on no branch. */
   branch: { args: { thread: string }; result: string | null };
