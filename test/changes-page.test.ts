@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright-core";
 import type { Thread } from "../host/contract.ts";
-import { duoClosed, launch, signedIn as link, newPage, phone, test } from "./chrome.ts";
+import { drawnText, duoClosed, launch, signedIn as link, newPage, phone, test } from "./chrome.ts";
 import { start } from "./engine.ts";
 import type { Reply } from "./provider.ts";
 
@@ -94,7 +94,7 @@ test("a reply that changed files has a card: the branch, the files and their lin
   const card = cards(page).first();
   // The branch comes with the host's answer.
   await card.getByText("scene-by-hour").waitFor();
-  expect(await card.locator("[data-summary]").innerText()).toBe("scene-by-hour\n·\n2 files\n+7\n0 / 2 reviewed");
+  expect(await drawnText(card.locator("[data-summary]"))).toBe("scene-by-hour\n·\n2 files\n+7\n0 / 2 reviewed");
   expect(
     await card.locator("[data-file]").evaluateAll((files) => files.map((file) => file.getAttribute("data-file"))),
   ).toEqual(["scene.ts", "scene.test.ts"]);

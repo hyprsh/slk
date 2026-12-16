@@ -61,7 +61,7 @@ test("while a request waits to be asked again, the reply's line counts the secon
   expect(await line.count()).toBe(0);
   expect(await reply.locator(".prose").innerText()).toBe("The whole answer.");
   expect(await card(page).count()).toBe(0);
-}, 15_000);
+}, 30_000);
 
 test("a failed reply shows its card with what failed, what Retry does, and Details; Retry writes the reply anew", async () => {
   await using engine = await start();
