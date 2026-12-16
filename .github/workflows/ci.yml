@@ -3,7 +3,20 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "LICENSE"
+      - "ios/**/*.swift"
+      - "ios/**/*.json"
+      - "ios/project.yml"
+      - "ios/build.sh"
+      - "ios/.gitignore"
+      - ".github/workflows/ios-testflight.yml"
+      - ".github/workflows/measure.yml"
   pull_request:
+  schedule:
+    # Nightly full clean-room safety net (skips automatically if main had no commits in the last 24h).
+    - cron: "0 4 * * *"
   workflow_dispatch:
 
 permissions:
@@ -11,10 +24,11 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
   plan:
+    if: github.event_name != 'schedule' || github.repository == 'hyprsh/slk'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -39,6 +53,15 @@ jobs:
         run: |
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             PLAN=$(bun scripts/test-select.ts --all --json)
+          elif [ "$EVENT_NAME" = "schedule" ]; then
+            LAST_COMMIT=$(git log -1 --format=%ct)
+            NOW=$(date +%s)
+            if [ $((NOW - LAST_COMMIT)) -gt 86400 ]; then
+              echo "No commits on main in the last 24h; skipping nightly full run."
+              PLAN='{"changed":[],"all":false,"needStatic":false,"needBuild":false,"needSourceSmoke":false,"unit":[],"host":[],"chrome":[],"size":[]}'
+            else
+              PLAN=$(bun scripts/test-select.ts --all --json)
+            fi
           elif [ "$EVENT_NAME" = "pull_request" ]; then
             # On pull_request, actions/checkout checks out the merge commit (HEAD^1 is the target branch tip).
             PLAN=$(bun scripts/test-select.ts --base HEAD^1 --json)
