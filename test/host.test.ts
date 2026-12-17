@@ -104,7 +104,7 @@ test("without SLK_HOME the data folder is ~/.slk", async () => {
   expect(existsSync(other.home)).toBe(false);
 });
 
-test("the token survives a restart, and the host prints its address and nothing else, without the token", async () => {
+test("the token survives a restart, and the host prints its address, then what it did, without the token", async () => {
   await using first = await startHost();
   expect(first.token).not.toBe(host.token);
   await first.stop({ keep: true });
@@ -117,7 +117,16 @@ test("the token survives a restart, and the host prints its address and nothing 
   // Its output is no terminal: the link is in the data folder, readable by the owner alone.
   expect(mode(join(second.home, "link"))).toBe(0o600);
   expect(readFileSync(join(second.home, "link"), "utf8")).toBe(`${second.url}/#token=${second.token}\n`);
-  expect(await second.stop()).toEqual({ stdout: `slk listening on ${second.url}/\n`, stderr: "", exitCode: 0 });
+  const { stdout, ...rest } = await second.stop();
+  expect(stdout.replaceAll(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d /gm, "")).toBe(
+    [
+      `slk listening on ${second.url}/`,
+      `slk: started ${version} at ${second.url}/`,
+      "slk: refused: POST /api/signin, wrong token",
+      "slk: stops: SIGTERM\n",
+    ].join("\n"),
+  );
+  expect(rest).toEqual({ stderr: "", exitCode: 0 });
 });
 
 test("signs in with the token and answers with the cookie, Secure when it came over HTTPS", async () => {

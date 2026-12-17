@@ -10,6 +10,7 @@ import { version } from "../package.json";
 import { readClient } from "./client.ts";
 import type { Session, SignIn } from "./contract.ts";
 import { openEngine } from "./engine.ts";
+import { log, logRefused, logThreads } from "./log.ts";
 import { createProviders } from "./providers.ts";
 import { createPush } from "./push.ts";
 import { keepAwake, keepLog, lockHome } from "./service.ts";
@@ -137,6 +138,7 @@ async function serve() {
       const path = new URL(request.url, "http://localhost").pathname;
       const reads = request.method === "GET" || request.method === "HEAD";
       if ((!reads || request.headers.has("upgrade")) && crossOrigin(request)) {
+        if (path === "/api/ws") logRefused("GET /api/ws", "from another origin");
         return new Response("Cross-origin request refused", { status: 403 });
       }
       if (!path.startsWith("/api/")) {
@@ -155,6 +157,7 @@ async function serve() {
           // Not JSON: no token.
         }
         if (typeof body?.token !== "string" || !isToken(body.token)) {
+          logRefused(route, "wrong token");
           return new Response("Wrong token", { status: 401 });
         }
         // `Secure` when the browser reached slk over HTTPS, through a proxy that says so: Tailscale serve sets
@@ -167,7 +170,11 @@ async function serve() {
           },
         });
       }
-      if (!signedIn(request)) return new Response("Not signed in", { status: 401 });
+      if (!signedIn(request)) {
+        // Those of a client and of the iOS app. The page itself asks for its session first, also when it has none.
+        if (["GET /api/ws", "POST /api/live", "POST /api/answer"].includes(route)) logRefused(route, "not signed in");
+        return new Response("Not signed in", { status: 401 });
+      }
       if (route === "GET /api/session") return Response.json({ version } satisfies Session);
       if (route === "GET /api/ws") {
         // Not before the engine is open, which is a moment after the port is taken.
@@ -222,6 +229,7 @@ async function serve() {
     process.on(signal, () => {
       if (stopping) return;
       stopping = true;
+      log(`stops: ${signal}`);
       void (async () => {
         awake();
         const written = providers.close();
@@ -240,4 +248,6 @@ async function serve() {
   renameSync(join(home, "link.new"), join(home, "link"));
   locked(server.url.href);
   console.log(`slk listening on ${process.stdout.isTTY ? link : server.url}`);
+  log(`started ${version} at ${server.url}`);
+  logThreads(engine);
 }

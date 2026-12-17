@@ -275,6 +275,7 @@ test("a thread that ends wakes the app where its activity gave no token, which a
   );
   await Bun.sleep(200);
   expect(wakes()).toHaveLength(1);
+  await host.printed(`slk: push: wake-up for the end of thread ${thread.id}: APNs took it for …${device.slice(-6)}`);
   expect(service.refused).toEqual([]);
 }, 20_000);
 

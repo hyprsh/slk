@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe } from "./calls.ts";
 import type { PermissionAsk, Thread } from "./contract.ts";
 import type { Doing, Engine } from "./engine.ts";
+import { log, logError, short } from "./log.ts";
 import { onCard, showable, wants } from "./showable.ts";
 
 /**
@@ -25,7 +26,13 @@ export type LiveToken = { token: string; environment: "sandbox" | "production"; 
 /** A thread that works: whether its activity was started, what it shows, what it needs, since when, and what is done next. */
 type Work = { began: number; started: boolean; shows: string; needs: string; sent: number; timer: Timer | undefined };
 
-type Send = (to: LiveToken, payload: string, headers: Record<string, string>) => Promise<boolean | "gone">;
+/** `what` names it in the log. */
+type Send = (
+  to: LiveToken,
+  payload: string,
+  headers: Record<string, string>,
+  what: string,
+) => Promise<boolean | "gone">;
 
 /**
  * What a call does, in the words of its page ("Running bun test"). One that names what a notification would not show
@@ -40,13 +47,14 @@ function words({ name, args }: Doing) {
 
 /**
  * Live Activities for the host whose file of tokens is `file`, sent with `send`, which says `gone` when a token is no
- * longer valid. `write` writes a file that only its owner can read. `wake` wakes the app on every device. `times` are the tests' in place of the usual ones.
+ * longer valid. `write` writes a file that only its owner can read. `wake` wakes the app on every device
+ * when a thread has ended. `times` are the tests' in place of the usual ones.
  */
 export function createLive(
   file: string,
   send: Send,
   write: (path: string, text: string) => void,
-  wake: () => Promise<void>,
+  wake: (thread: string) => Promise<void>,
   times: { begins: number; every: number } = usual,
 ) {
   let tokens: LiveToken[] | undefined;
@@ -122,11 +130,12 @@ export function createLive(
       "apns-priority": now ? "10" : "5",
       "apns-expiration": String(timestamp + 3600),
     };
-    const results = await Promise.all(to.map((one) => send(one, payload, headers)));
+    const what = `Live Activity ${event} of thread ${thread.id}`;
+    const results = await Promise.all(to.map((one) => send(one, payload, headers, what)));
     const gone = to.filter((_, index) => results[index] === "gone");
     if (gone.length > 0) keep(stored().filter((one) => !gone.includes(one)));
   }
-  const log = (error: unknown) => console.error(`slk: push: a Live Activity failed: ${(error as Error).message}`);
+  const failed = (error: unknown) => logError(`push: a Live Activity failed: ${(error as Error).message}`);
 
   /** Starts the activity of a thread that still works on every device, unless a page shows the thread: then later. */
   function begin(id: string, work: Work) {
@@ -138,7 +147,7 @@ export function createLive(
     noted(thread, work);
     work.started = true;
     const devices = stored().filter((one) => one.thread === null);
-    tell(devices, "start", thread, true, Math.floor(work.began / 1000)).catch(log);
+    tell(devices, "start", thread, true, Math.floor(work.began / 1000)).catch(failed);
   }
 
   /** Notes what an activity is sent, which it gets again after a while without a change. */
@@ -157,7 +166,7 @@ export function createLive(
     const urgent = work.needs !== needOf(thread);
     noted(thread, work);
     const to = stored().filter((one) => one.thread === id);
-    tell(to, "update", thread, urgent).catch(log);
+    tell(to, "update", thread, urgent).catch(failed);
   }
 
   /** Looks at every thread after a change: begins, updates and ends. */
@@ -173,10 +182,10 @@ export function createLive(
         const own = stored().filter((one) => one.thread === id);
         // iOS gives an activity's token once the user has allowed it, and to an app that runs. Where there is none, the app
         // ends the activity itself when it is woken, or opened.
-        if (work?.started && own.length < stored().filter((one) => one.thread === null).length) wake().catch(log);
+        if (work?.started && own.length < stored().filter((one) => one.thread === null).length) wake(id).catch(failed);
         if (own.length === 0) continue;
         keep(stored().filter((one) => one.thread !== id));
-        tell(own, "end", thread, true).catch(log);
+        tell(own, "end", thread, true).catch(failed);
         continue;
       }
       if (!work) {
@@ -205,13 +214,15 @@ export function createLive(
       if (stored().some((one) => one.token === token)) return;
       const thread = all().find((one) => one.id === id);
       if (id !== null && !thread) throw new Error("There is no such thread.");
+      const its = id === null ? "to start Live Activities" : `of the Live Activity of thread ${id}`;
+      log(`push: the token ${short(token)} ${its} arrived`);
       const work = id === null ? undefined : works.get(id);
       if (thread && (!active(thread) || (work && !work.started))) {
-        tell([given], "end", thread, true).catch(log);
+        tell([given], "end", thread, true).catch(failed);
         return;
       }
       keep([...stored(), given]);
-      if (thread && work) tell([given], "update", thread, thread.state === "waiting").catch(log);
+      if (thread && work) tell([given], "update", thread, thread.state === "waiting").catch(failed);
       else look();
     },
 
@@ -220,7 +231,7 @@ export function createLive(
       engine = opened;
       shown = visible;
       // What fails here must not fail the call that a thread makes.
-      const safely = () => void Promise.try(look).catch(log);
+      const safely = () => void Promise.try(look).catch(failed);
       engine.subscribe(safely);
       engine.subscribeDoing(safely);
       // What ended while no host ran. Not while the host starts.

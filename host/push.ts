@@ -17,6 +17,7 @@ import type { Engine } from "./engine.ts";
 import { failureTitles } from "./failure-titles.ts";
 import { type Need, needs } from "./inbox.ts";
 import { createLive, type LiveToken } from "./live.ts";
+import { log, logError, short } from "./log.ts";
 import { asks, showable, wants } from "./showable.ts";
 
 /**
@@ -63,7 +64,7 @@ type Started = { id: string; project: string; title: string; failure: string; ne
  */
 type Answerable = { ask: number; category: string; shown: string };
 
-const log = (text: string) => console.error(`slk: push: ${text}`);
+const failed = (text: string) => logError(`push: ${text}`);
 
 /**
  * Writes a file of the data folder that only its owner can read, whole or not at all. With node:fs, because Bun.write
@@ -95,7 +96,7 @@ function createApns(home: string, servers: { production: string; sandbox: string
   async function readConfig(): Promise<ApnsConfig | null> {
     const file = join(folder, "config.json");
     if (!existsSync(file)) {
-      log(`APNs is off: there is no ${file}`);
+      failed(`APNs is off: there is no ${file}`);
       return null;
     }
     try {
@@ -114,7 +115,7 @@ function createApns(home: string, servers: { production: string; sandbox: string
       return { keyId, teamId, topic, key };
     } catch (error) {
       // Not what the key's file holds: WebCrypto's messages do not name it.
-      log(`APNs is off: ${file}: ${(error as Error).message}`);
+      failed(`APNs is off: ${file}: ${(error as Error).message}`);
       return null;
     }
   }
@@ -155,18 +156,19 @@ function createApns(home: string, servers: { production: string; sandbox: string
 
   /**
    * Sends `payload` to one device, with `headers`. Returns `gone` when APNs says the device token is no longer valid.
-   * What else goes wrong is logged, with the device token's last 6 characters alone, and the next notification tries
-   * again.
+   * The log has what APNs answered to `what`, with the device token's last 6 characters alone. What else goes wrong,
+   * the next notification tries again.
    */
   async function deliver(
     config: ApnsConfig,
     one: Pick<AppDevice, "token" | "environment">,
     payload: string,
     headers: Record<string, string>,
+    what: string,
   ) {
     const topic =
       headers["apns-push-type"] === "liveactivity" ? `${config.topic}.push-type.liveactivity` : config.topic;
-    const named = `…${one.token.slice(-6)}`;
+    const named = short(one.token);
     let status: number;
     let text: string;
     try {
@@ -186,28 +188,31 @@ function createApns(home: string, servers: { production: string; sandbox: string
       status = response.status;
       text = await response.text();
     } catch (error) {
-      log(`APNs did not answer for ${named} (${(error as Error).name})`);
+      failed(`${what}: APNs did not answer for ${named} (${(error as Error).name})`);
       return false;
     }
-    if (status === 200) return true;
+    if (status === 200) {
+      log(`push: ${what}: APNs took it for ${named}`);
+      return true;
+    }
     const reason = /"reason"\s*:\s*"(\w+)"/.exec(text)?.[1] ?? "";
-    const said = `APNs answered ${status}${reason ? ` ${reason}` : ""} for ${named}`;
+    const said = `${what}: APNs answered ${status}${reason ? ` ${reason}` : ""} for ${named}`;
     if (status === 410 || reason === "BadDeviceToken" || reason === "Unregistered") {
-      log(`${said}: the device is removed`);
+      failed(`${said}: the ${headers["apns-push-type"] === "liveactivity" ? "token" : "device"} is removed`);
       return "gone";
     }
-    log(said);
+    failed(said);
     return false;
   }
 
-  /** Sends `payload` to every device, and forgets those that APNs says are gone. */
-  async function send(payload: object, headers: Record<string, string>) {
+  /** Sends `payload`, which is `what`, to every device, and forgets those that APNs says are gone. */
+  async function send(what: string, payload: object, headers: Record<string, string>) {
     const all = [...stored().values()];
     if (all.length === 0) return;
     const config = await loadConfig();
     if (!config) return;
     const text = JSON.stringify(payload);
-    const results = await Promise.all(all.map((one) => deliver(config, one, text, headers)));
+    const results = await Promise.all(all.map((one) => deliver(config, one, text, headers, what)));
     let changed = false;
     for (const [index, result] of results.entries()) {
       const one = all[index]!;
@@ -220,9 +225,9 @@ function createApns(home: string, servers: { production: string; sandbox: string
 
   return {
     /** Sends a Live Activity's event to its token (host/live.ts). */
-    async live(to: LiveToken, payload: string, headers: Record<string, string>) {
+    async live(to: LiveToken, payload: string, headers: Record<string, string>, what: string) {
       const config = await loadConfig();
-      return config !== null && deliver(config, to, payload, headers);
+      return config !== null && deliver(config, to, payload, headers, what);
     },
 
     /** Whether there is a device to send to. */
@@ -235,6 +240,7 @@ function createApns(home: string, servers: { production: string; sandbox: string
       if (old?.environment === device.environment) return;
       stored().set(device.token, { token: device.token, environment: device.environment, added: Date.now() });
       save();
+      log(`push: the device ${short(device.token)} was added`);
     },
 
     /**
@@ -259,6 +265,7 @@ function createApns(home: string, servers: { production: string; sandbox: string
         "content-available": ended ? 1 : undefined,
       };
       return send(
+        `notification of thread ${thread}`,
         answerable ? { aps: { ...aps, category: answerable.category }, thread, ask: answerable.ask } : { aps, thread },
         {
           "apns-push-type": "alert",
@@ -270,11 +277,12 @@ function createApns(home: string, servers: { production: string; sandbox: string
     },
 
     /**
-     * Wakes the app, and shows nothing: APNs wants the low priority for it, and iOS may hold it back. Not kept for a
+     * Wakes the app at the end of `thread`, and shows nothing: APNs wants the low priority for it, and iOS may hold it back. Not kept for a
      * device APNs cannot reach, as `badge`.
      */
-    wake() {
+    wake(thread: string) {
       return send(
+        `wake-up for the end of thread ${thread}`,
         { aps: { "content-available": 1 } },
         { "apns-push-type": "background", "apns-priority": "5", "apns-expiration": "0" },
       );
@@ -286,7 +294,11 @@ function createApns(home: string, servers: { production: string; sandbox: string
      * keeps one push of an app for it, and this one would take the place of a notification it has not shown yet.
      */
     badge(badge: number) {
-      return send({ aps: { badge } }, { "apns-push-type": "alert", "apns-priority": "5", "apns-expiration": "0" });
+      return send(
+        `badge ${badge}`,
+        { aps: { badge } },
+        { "apns-push-type": "alert", "apns-priority": "5", "apns-expiration": "0" },
+      );
     },
   };
 }
@@ -378,11 +390,13 @@ export function createPush(
   }
 
   /**
-   * Sends `payload` to one subscription. Returns whether the push service took it, or `gone` when it says the
-   * subscription no longer exists. What else goes wrong is logged, and the next notification tries again.
+   * Sends `payload`, a notification of `thread`, to one subscription. Returns whether the push service took it, or
+   * `gone` when it says the subscription no longer exists. The log has its answer. What else goes wrong, the next
+   * notification tries again.
    */
-  async function deliver(one: Subscription, payload: string, topic: string): Promise<boolean | "gone"> {
+  async function deliver(one: Subscription, payload: string, thread: string): Promise<boolean | "gone"> {
     const url = new URL(one.endpoint);
+    const what = `notification of thread ${thread}`;
     let status: number;
     let text: string;
     try {
@@ -397,7 +411,7 @@ export function createPush(
           TTL: String(keptFor),
           Urgency: "high",
           // A push service keeps one notification of a thread for a device it cannot reach: the newest.
-          Topic: topic,
+          Topic: `thread-${thread}`,
           "Content-Encoding": "aes128gcm",
           "Content-Type": "application/octet-stream",
         },
@@ -410,22 +424,25 @@ export function createPush(
       text = await response.text();
     } catch (error) {
       // Not the message: it can name the address, which is the device's secret.
-      log(`${url.host} did not answer (${(error as Error).name})`);
+      failed(`${what}: ${url.host} did not answer (${(error as Error).name})`);
       return false;
     }
-    if (status >= 200 && status < 300) return true;
+    if (status >= 200 && status < 300) {
+      log(`push: ${what}: ${url.host} took it`);
+      return true;
+    }
     // Apple says why in a word, as `{"reason":"BadJwtToken"}`. Nothing else of an answer is logged.
     const reason = /"reason"\s*:\s*"(\w+)"/.exec(text)?.[1];
-    const said = `${url.host} answered ${status}${reason ? ` ${reason}` : ""}`;
+    const said = `${what}: ${url.host} answered ${status}${reason ? ` ${reason}` : ""}`;
     if (status !== 404 && status !== 410) {
-      log(said);
+      failed(said);
       return false;
     }
     if (!one.accepted && Date.now() - one.added < newFor) {
-      log(`${said} for a new subscription, which is kept`);
+      failed(`${said} for a new subscription, which is kept`);
       return false;
     }
-    log(`${said}: the subscription is removed`);
+    failed(`${said}: the subscription is removed`);
     return "gone";
   }
 
@@ -485,11 +502,11 @@ export function createPush(
     // APNs on its own: web push's subscriptions do not wait for it.
     apns
       .alert(thread.id, title, body, badge, answerable, thread.need === "unread" || thread.need === "failed")
-      .catch((error) => log(`APNs failed: ${(error as Error).message}`));
+      .catch((error) => failed(`APNs failed: ${(error as Error).message}`));
     const results = await Promise.all(
       devices.map((one) => {
         const notification = { title, body, navigate: `${one.origin}/thread/${thread.id}`, tag, renotify: true };
-        return deliver(one, JSON.stringify({ web_push: 8030, notification, app_badge: badge }), tag);
+        return deliver(one, JSON.stringify({ web_push: 8030, notification, app_badge: badge }), thread.id);
       }),
     );
     let changed = false;
@@ -536,10 +553,13 @@ export function createPush(
         accepted: false,
       });
       save();
+      log(`push: a browser's subscription at ${new URL(device.endpoint).host} was added`);
     },
 
     unsubscribe(endpoint: string) {
-      if (stored().delete(endpoint)) save();
+      if (!stored().delete(endpoint)) return;
+      save();
+      log(`push: a browser's subscription at ${new URL(endpoint).host} was removed`);
     },
 
     /** Keeps a device of the slk app, for APNs. */
@@ -593,10 +613,10 @@ export function createPush(
           });
         }
         for (const thread of started) {
-          notify(engine, thread, badge).catch((error) => log(`a notification failed: ${(error as Error).message}`));
+          notify(engine, thread, badge).catch((error) => failed(`a notification failed: ${(error as Error).message}`));
         }
         if (started.length === 0 && badge !== told) {
-          apns.badge(badge).catch((error) => log(`APNs failed: ${(error as Error).message}`));
+          apns.badge(badge).catch((error) => failed(`APNs failed: ${(error as Error).message}`));
         }
         told = badge;
       });

@@ -114,6 +114,7 @@ import { changeOf } from "./change.ts";
 import { branchOf, counted, fileOf, folderChanges, folderFile, type OwnChange, writeDetails } from "./changes.ts";
 import { callKey, envPath, isDataFile, realTarget, toolPath, within } from "./gate.ts";
 import { workerImages } from "./images.ts";
+import { logError } from "./log.ts";
 import { filesIn, picture } from "./pictures.ts";
 import type { Providers } from "./providers.ts";
 import { redact, redactJson } from "./redact.ts";
@@ -1340,9 +1341,7 @@ function failureOf(reason: string, detail: string, provider: { name: string; env
 
 /** Writes to the host's log, without the secrets that an error may hold. */
 const log = (...parts: unknown[]) =>
-  console.error(
-    redact(`slk: engine: ${parts.map((part) => (typeof part === "string" ? part : Bun.inspect(part))).join(" ")}`),
-  );
+  logError(redact(`engine: ${parts.map((part) => (typeof part === "string" ? part : Bun.inspect(part))).join(" ")}`));
 
 /**
  * An answer of the model without the secrets that a provider's error may hold, in its error and its notes of

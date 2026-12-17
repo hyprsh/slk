@@ -324,7 +324,8 @@ test("a device is kept once, the owner's alone; one that APNs says is gone is re
 
   const { stdout, stderr } = await host.stop({ keep: true });
   const log = stdout.split("\n").slice(1).join("\n") + stderr;
-  expect(log).toContain(`slk: push: APNs answered 410 Unregistered for …${device.slice(-6)}: the device is removed`);
+  const what = `slk: push: notification of thread ${thread.id}: APNs answered`;
+  expect(log).toContain(`${what} 410 Unregistered for …${device.slice(-6)}: the device is removed`);
   expect(log).toContain(`APNs answered 400 BadDeviceToken for …${second.slice(-6)}: the device is removed`);
   expect(log).toContain(`APNs answered 500 InternalServerError for …${third.slice(-6)}\n`);
   const pem = readFileSync(join(host.home, "apns", `AuthKey_${service.keyId}.p8`), "utf8");

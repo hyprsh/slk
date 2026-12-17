@@ -7,6 +7,7 @@
 import type { ServerWebSocket, WebSocketHandler } from "bun";
 import type { Decision, Effort, HostMessage, Uploaded } from "./contract.ts";
 import type { Engine, Scope, ThreadWatch } from "./engine.ts";
+import { log, logError, logRefused } from "./log.ts";
 import type { Providers } from "./providers.ts";
 import type { Push } from "./push.ts";
 
@@ -554,6 +555,8 @@ export function createTransport(build: string, push: Push, providers: Providers)
     }
   }
 
+  const connected = () => [...clients.values()].filter(({ greeted }) => greeted).length;
+
   const websocket: WebSocketHandler<undefined> = {
     maxPayloadLength: maxMessage,
     backpressureLimit: maxWaiting,
@@ -589,10 +592,12 @@ export function createTransport(build: string, push: Push, providers: Providers)
         if (client.greeted) return refuse("Hello was said before.");
         if (theirs !== build) {
           // An older client that the browser kept. Nothing else is said to it.
+          logRefused("GET /api/ws", "a client of another build");
           send(socket, client, { type: "stale", build });
           return socket.close();
         }
         client.greeted = true;
+        log(`client connected, ${connected()} now`);
         for (const message of settings()) send(socket, client, message);
         return send(socket, client, lists());
       }
@@ -636,6 +641,7 @@ export function createTransport(build: string, push: Push, providers: Providers)
       const client = clients.get(socket);
       if (!client) return;
       clients.delete(socket);
+      if (client.greeted) log(`client left, ${connected()} now`);
       for (const opened of client.open.values()) void close(opened);
       client.open.clear();
     },
@@ -664,9 +670,7 @@ export function createTransport(build: string, push: Push, providers: Providers)
         if (!bytes) return new Response("The answer is too long.", { status: 413 });
         const given = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown> | null;
         await (given?.permission === undefined ? reply(given) : decide(given));
-        push
-          .stillWaits(engine, String(given!.thread))
-          .catch((error) => console.error(`slk: push: ${(error as Error).message}`));
+        push.stillWaits(engine, String(given!.thread)).catch((error) => logError(`push: ${(error as Error).message}`));
         return new Response(null, { status: 204 });
       }
       if (route === "POST /api/live") {
@@ -704,6 +708,8 @@ export function createTransport(build: string, push: Push, providers: Providers)
       // What the client sent, or what the engine refuses: no such thread, a file it does not take, a picture it does
       // not show.
       const status = error instanceof Refused || request.method === "POST" ? 400 : 404;
+      // Without the error's words, which may repeat what was sent.
+      if (request.method === "POST") logRefused(route, "400");
       return new Response(error instanceof Error ? error.message : String(error), { status });
     }
     return new Response("Not found", { status: 404 });

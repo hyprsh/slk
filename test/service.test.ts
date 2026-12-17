@@ -109,7 +109,8 @@ test("in a terminal the host prints the link that signs in", async () => {
     process.kill(Number(pid), "SIGTERM");
     await proc.exited;
     const token = readFileSync(join(folder, "data/token"), "utf8");
-    expect(printed).toMatch(new RegExp(`(^|\\x08)slk listening on http://127\\.0\\.0\\.1:\\d+/#token=${token}\\r\\n$`));
+    const line = printed.slice(0, printed.indexOf("\n") + 1);
+    expect(line).toMatch(new RegExp(`(^|\\x08)slk listening on http://127\\.0\\.0\\.1:\\d+/#token=${token}\\r\\n$`));
   } finally {
     rmSync(folder, { recursive: true });
   }
@@ -133,7 +134,8 @@ test("the service's log is the owner's alone, has no token, and is moved aside w
         () => readFileSync(log, "utf8"),
         (text) => text.startsWith("slk listening on"),
       );
-      const [, url] = /^slk listening on (http:\/\/127\.0\.0\.1:\d+\/)\n$/.exec(written) ?? [];
+      const [, url] =
+        /^slk listening on (http:\/\/127\.0\.0\.1:\d+\/)\n$/.exec(written.slice(0, written.indexOf("\n") + 1)) ?? [];
       expect(url).toBeDefined();
       expect(mode(log)).toBe(0o600);
       expect(readFileSync(`${log}.1`, "utf8")).toBe(old);

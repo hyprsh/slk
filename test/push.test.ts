@@ -275,7 +275,7 @@ test("a subscription the service says is gone is kept while new, and removed onc
   expect(service.received).toHaveLength(4);
   const { stderr } = await host.stop({ keep: true });
   expect(stderr).toContain(
-    `slk: push: 127.0.0.1:${service.origin.split(":")[2]} answered 410 Unregistered for a new subscription, which is kept`,
+    `slk: push: notification of thread ${thread.id}: 127.0.0.1:${service.origin.split(":")[2]} answered 410 Unregistered for a new subscription, which is kept`,
   );
   expect(stderr).toContain("answered 500 Other\n");
   expect(stderr).toContain("answered 404 Other: the subscription is removed");

@@ -58,7 +58,7 @@ Code, API and UI use these words. Never use "session".
 ## Host, providers & service
 
 - **Installer:** `install.sh` (README's `curl … | sh`) keeps a clone of `main` in `~/.local/share/slk`, or uses the clone it is run from, fetches the pinned Bun from npm when there is none yet, and runs `install-service`. Running it again updates slk.
-- **Service:** `bun run install-service` builds and atomically installs `~/.local/bin/slk` and a `launchd` user agent (`~/Library/LaunchAgents/sh.hypr.slk.plist`, restarts on crash, stays stopped on clean exit). Logs rotate at 10 MB (`~/.slk/logs/slk.log` + `.1`). Holds `caffeinate -i -w <pid>` only while at least one thread is working.
+- **Service:** `bun run install-service` builds and atomically installs `~/.local/bin/slk` and a `launchd` user agent (`~/Library/LaunchAgents/sh.hypr.slk.plist`, restarts on crash, stays stopped on clean exit). Logs rotate at 10 MB (`~/.slk/logs/slk.log` + `.1`): a line with its time for what the host does (`host/log.ts`: start and stop, threads by id, each push with its answer, devices, clients) on stdout, and for what fails on stderr; never a whole token, the link, or what a thread says. Holds `caffeinate -i -w <pid>` only while at least one thread is working.
 - **Providers (`host/providers.ts`):** Anthropic, OpenAI, OpenAI Codex, OpenRouter, Google Gemini, Google AI Ultra (requires the user's own Google Cloud Desktop OAuth client — slk ships none), and xAI. Credentials live in `<home>/auth.json` (`0600`, atomic write), falling back to environment variables when unset; API keys are verified against the provider before saving. Settings live in `<home>/settings.json`. Google's APIs load lazily via `lazyApi` so their SDK stays out of idle memory.
 
 ## Client, iOS shell & offline
