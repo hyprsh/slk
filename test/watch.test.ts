@@ -40,12 +40,17 @@ function repository(name: string) {
 /** Waits for the events of what was done so far: a file of its own comes after them. */
 async function settled(folder: string) {
   const { version } = watchOf(folder)!;
-  writeFileSync(join(folder, "out-of-it"), String(Math.random()));
-  await until(
-    () => watchOf(folder)!.version,
-    (now) => now > version,
-  );
+  // Written until it is told of: on a busy machine the system tells of nothing for a while after a watch began.
+  while (watchOf(folder)!.version === version) {
+    writeFileSync(join(folder, "out-of-it"), String(Math.random()));
+    await Bun.sleep(60);
+  }
   await Bun.sleep(60);
+}
+/** Watches a folder, and waits until the system tells of it. */
+async function watching(folder: string, home: string, changed = () => {}) {
+  watchFolder(folder, home, changed);
+  await settled(folder);
 }
 
 // Each test ends its watch at once: one that lingers would end in a later test, and have that list everything again.
@@ -53,7 +58,7 @@ test("after each change the list of a watched folder is the one of a folder that
   const { folder, home, git, write, list } = repository("same");
   // A client's clock starts once the events of making the repository are over.
   await Bun.sleep(150);
-  watchFolder(folder, home, () => {});
+  await watching(folder, home);
   await list();
   const at = (path: string) => join(folder, path);
   const steps: [string, () => void][] = [
@@ -95,7 +100,7 @@ test("after each change the list of a watched folder is the one of a folder that
 test("a change that was not told of is listed when a tab asks and nothing else changed", async () => {
   const { folder, home, write, list } = repository("missed");
   await Bun.sleep(150);
-  watchFolder(folder, home, () => {});
+  await watching(folder, home);
   await list();
   write("a.txt", "new\n");
   write("added.txt", "new\n");
@@ -111,7 +116,7 @@ test("a commit in a repository that is above the watched folder, which tells of 
   const { folder, home, git, write } = repository("above");
   const inner = join(folder, "src");
   await Bun.sleep(150);
-  watchFolder(inner, home, () => {});
+  await watching(inner, home);
   const list = async () => (await folderChanges(inner, home, async () => [])).files.map((file) => file.path);
   write("src/one.ts", "new\n");
   await settled(inner);
@@ -127,20 +132,24 @@ test("a change that was not told of is listed also while something else changes 
   const { folder, home, write, list } = repository("busy");
   await Bun.sleep(150);
   let told = 0;
-  watchFolder(folder, home, () => told++);
+  await watching(folder, home, () => told++);
   await list();
   write("a.txt", "new\n");
   await settled(folder);
   // As when the system tells of another change only: the next list looks there alone.
   watchOf(folder)!.paths = new Set(["b.txt"]);
   expect((await list()).files.map((file) => file.path)).not.toContain("a.txt");
-  // Once it is quiet, clients are told once more, and what they ask for then is everything.
-  const before = told;
-  await until(
-    () => told,
-    (count) => count > before,
-  );
-  expect((await list()).files.map((file) => file.path)).toContain("a.txt");
+  // Once it is quiet, clients are told once more, and what they ask for then is everything. They may be told of what
+  // came before first.
+  let files: string[] = [];
+  while (!files.includes("a.txt")) {
+    const before = told;
+    await until(
+      () => told,
+      (count) => count > before,
+    );
+    files = (await list()).files.map((file) => file.path);
+  }
   stopWatching(folder);
 }, 15_000);
 
@@ -148,7 +157,7 @@ test("what changes as another folder's watch begins or ends is listed", async ()
   const { folder, home, write, list } = repository("one");
   const other = repository("two");
   await Bun.sleep(150);
-  watchFolder(folder, home, () => {});
+  await watching(folder, home);
   const missing: string[] = [];
   for (let round = 0; round < 4; round++) {
     await list();
@@ -174,7 +183,7 @@ test("packages that git does not ignore are listed as they are", async () => {
   const { folder, home, write, list } = repository("packages");
   write("node_modules/a/i.js", "1\n");
   await Bun.sleep(150);
-  watchFolder(folder, home, () => {});
+  await watching(folder, home);
   await list();
   write("node_modules/a/i.js", "1\n2\n");
   write("node_modules/b/i.js", "1\n");
@@ -191,7 +200,7 @@ test("packages that git does not ignore are listed as they are", async () => {
 test("a second client that asks right after the first is given the same list", async () => {
   const { folder, home, write, list } = repository("shared");
   await Bun.sleep(150);
-  watchFolder(folder, home, () => {});
+  await watching(folder, home);
   await list();
   write("a.txt", "new\n");
   await settled(folder);
@@ -203,7 +212,7 @@ test("a second client that asks right after the first is given the same list", a
 test("a watch that ends while a list waits leaves each file once in it", async () => {
   const { folder, home, write, list } = repository("ending");
   await Bun.sleep(150);
-  watchFolder(folder, home, () => {});
+  await watching(folder, home);
   write("a.txt", "new\n");
   write("b.txt", "new\n");
   await settled(folder);
@@ -218,7 +227,7 @@ test("a watch that ends while a list waits leaves each file once in it", async (
 test("completion lists a watched folder again only after something in it changed", async () => {
   const { folder, home, write } = repository("files");
   await Bun.sleep(150);
-  watchFolder(folder, home, () => {});
+  await watching(folder, home);
   expect((await filesOf(folder, home, "deep")).files).toEqual(["src/deep/three.ts"]);
   write("src/deep/four.ts", "x\n");
   await settled(folder);
@@ -229,12 +238,12 @@ test("completion lists a watched folder again only after something in it changed
 test("completion does not give a list of an earlier watch", async () => {
   const { folder, home, write } = repository("again");
   await Bun.sleep(150);
-  watchFolder(folder, home, () => {});
+  await watching(folder, home);
   expect((await filesOf(folder, home, "new")).files).toEqual([]);
   stopWatching(folder);
   write("src/deep/new.ts", "x\n");
   await Bun.sleep(150);
-  watchFolder(folder, home, () => {});
+  await watching(folder, home);
   expect((await filesOf(folder, home, "new")).files).toEqual(["src/deep/new.ts"]);
   stopWatching(folder);
 });
