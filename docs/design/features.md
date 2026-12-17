@@ -7,7 +7,10 @@ Update an entry in place in the change that alters its behavior. Issue numbers a
 | Milestone | Meaning |
 | --- | --- |
 | `v0.1` | The first version used daily |
-| `v0.2` | The next step |
+| `v0.2` | Reliable and complete on the phone |
+| `v0.3` | Parallel work |
+| `v0.4` | Find your way in long threads |
+| `v0.5` | See the result in the thread |
 | Backlog | Wanted, not scheduled |
 
 ## Contents
@@ -17,7 +20,7 @@ Update an entry in place in the change that alters its behavior. Issue numbers a
 - [Composer](#composer) · [References](#references) · [Attachments](#attachments)
 - [Phone](#phone) · [Offline](#offline) · [Push](#push) · [Settings](#settings) · [Host](#host)
 - [Subagents](#subagents) · [Preview](#preview) · [Artifacts](#artifacts) · [Context](#context) · [Thread history](#thread-history)
-- [Backlog](#backlog)
+- [Planned](#planned) · [Backlog](#backlog)
 
 ---
 
@@ -91,8 +94,8 @@ Edge cases: a thread open and visible on any device never becomes unread. A thre
 - **Prompt rail** (#10): muted dots on the left edge (hidden `< 541 px` and in the phone frame). Hover/focus shows prompt and time; click jumps to it. Active prompt dot is darker.
 - **Title dropdown** (#10): anchored "Your prompts" menu with prompt count and active-prompt highlight; click jumps to any prompt.
 
-`v0.2` · #34 · **Keyboard shortcuts dialog** (from `…` and ⌘K).
-`v0.2` · #37 · **Named sections** in the title dropdown instead of shortened prompts.
+`v0.4` · #34 · **Keyboard shortcuts dialog** (from `…` and ⌘K).
+`v0.4` · #37 · **Named sections** in the title dropdown instead of shortened prompts.
 
 Edge cases: shortcuts do not fire while a switcher, palette, menu search, or dialog field has focus (except Escape); ⌘-shortcuts (Ctrl off Mac) fire in the composer, ⌥J in no text field. Archiving the open thread leaves it open at its URL.
 
@@ -123,9 +126,9 @@ Consecutive tool calls collapse into one quiet line; prose written between calls
 - **Expanded:** inset grouped card of ordered calls with monospaced outcome badges (lines read, `+3 −1`, duration, "Failed", "Exit 3"). Clicking a call opens its inset details well (command + output, edit diff, written content, web answer, or error reason); successful reads open nothing.
 - **Live output:** a running command streams into a scrollable box (max 320 px) anchored at the bottom without disturbing thread scroll.
 - **Tools:** `read` (fits images to model limits), `write`, `edit`, `bash`, `ask_user`, `skill`, plus `web_search` and `web_fetch` (#61, running provider-native web tools in a separate low-effort request without asking permission).
-- **Command limits:** 2 min default, up to 10 min if requested. Timeout, Stop, exit, or host shutdown kills the process group (no background processes until `v0.2`).
+- **Command limits:** 2 min default, up to 10 min if requested. Timeout, Stop, exit, or host shutdown kills the process group (no background processes until `v0.5`).
 
-`v0.2` · #38 · **Step checklist** with live step indicator.
+`v0.3` · #38 · **Step checklist** with live step indicator.
 
 Edge cases: long command output truncates for the model and UI to the last 2,000 lines or 50 KB (with a temp file holding the full output). Commands get empty stdin (`/dev/null`). ANSI colour codes show as plain text. Daemons that leave the process group (`setsid`) are not killed.
 
@@ -150,7 +153,7 @@ The agent asks and you choose.
 - **Answered:** collapses to a quiet historical record showing the question and "You chose: …" (or "You answered: …" for free text), expanding read-only. If stopped before answering, shows "Not answered".
 - **Composer & pill:** while a question waits, the composer switches to "Answer the question…" and sends free text as the answer instead of queueing a follow-up. A pill ("1 question" / "2 questions") jumps to the first waiting card when off-screen (always shown on phone).
 
-Backlog · #39 · **Change an answer** (requires thread fork).
+`v0.3` · #39 · **Change an answer** (requires thread fork).
 
 Edge cases: multiple questions in one reply can be answered in any order; the pill and typed answers target the first waiting question. If a question is answered elsewhere while typing, sending is refused and the text stays in the field. Waiting questions in archived threads still count in the inbox.
 
@@ -199,7 +202,7 @@ Replies look designed with any model without spending heavy prompt context.
 - **Structured cards:** questions, permissions, diffs, and errors come from tools and engine state, never model formatting.
 - **House style:** a few prompt lines plus the built-in `house-style` skill loaded on demand for long write-ups (overridable by a user or project `house-style` skill). Total slk prompt + tools stay under the 500 / 2,000 token budgets.
 
-Backlog · #45 · **Safe remote images.**
+`v0.5` · #45 · **Safe remote images.**
 
 Edge cases: no raw HTML renders; remote images stay links. Ticked checkboxes sync across devices without entering model context and are disabled while a reply is still streaming.
 
@@ -226,7 +229,7 @@ Naming commands, skills, files, and threads inside prompts.
 - **Styling:** coloured in place while typing in the composer. Once sent (and in queues/prompt lists), commands show ⌘ + verb, skills show sparkles + verb, and files/threads appear in reference blue without prefixes. Disabled while answering a waiting question.
 - **Sources & expansion:** commands come from `~/.slk/commands/<name>.md`; skills from `<project>/.agents/skills`, `~/.agents/skills`, and built-in `house-style` (loaded via `skill` tool without asking). Sent prompts keep the typed text in the thread while the host expands commands, skills, text files (up to 2,000 lines / 50 KB each, 100 KB total), and thread summaries into the model message.
 
-`v0.2` · #36 · **Reference previews:** hover/focus card on desktop, bottom sheet on touch.
+`v0.4` · #36 · **Reference previews:** hover/focus card on desktop, bottom sheet on touch.
 
 Edge cases: non-existent files stay plain text. Files outside the project folder, in `~/.slk`, directories, images, and binaries are named rather than inlined (so `read` and permissions still apply).
 
@@ -301,7 +304,7 @@ Page at `/settings` in the main column (anchors `#providers`, `#models`, `#notif
 
 ## Subagents
 
-`v0.2` · #30
+`v0.3` · #30
 
 The agent hands parts of a task to helpers. The thread shows one block ("3 subagents · 2 running", elapsed time, pause) with expandable rows per subagent; completed blocks collapse to one muted line.
 
@@ -309,7 +312,7 @@ To settle: subagent model/effort; how questions and permissions route; what paus
 
 ## Preview
 
-`v0.2` · #31
+`v0.5` · #31, #89
 
 A reply can carry a live preview of a page the agent built, opening in the side panel's Preview tab (with phone-width and full-width toggles), plus background commands (e.g. dev servers) and "Apply to preview" on questions.
 
@@ -317,7 +320,7 @@ To settle: isolating preview origin from slk's origin and token; background proc
 
 ## Artifacts
 
-`v0.2` · #32
+`v0.5` · #32
 
 Published demos, charts, or designs that open beside the thread with a shareable link.
 
@@ -325,7 +328,7 @@ To settle: whether artifacts share the Preview panel; whether links work without
 
 ## Context
 
-`v0.2` · #35
+`v0.4` · #35
 
 Context card showing fill percentage, token count, category breakdown (Conversation, Tool output, Project files, Instructions), and manual "Compact context". Automatic compaction already runs in `v0.1`.
 
@@ -333,7 +336,7 @@ To settle: entry point; how categories are counted.
 
 ## Thread history
 
-`v0.2` · #33
+`v0.4` · #33
 
 "Thread history" entry in `…` and ⌘K.
 
@@ -341,15 +344,22 @@ To settle: what it shows (turns, changes, compaction points, forks) and whether 
 
 ---
 
+## Planned
+
+Features for `v0.3` and later without a section of their own yet. What is left for `v0.2` is in its GitHub milestone.
+
+| Feature | Milestone | Issue | Note |
+| --- | --- | --- | --- |
+| Worktrees | `v0.3` | #40 | A thread in its own git worktree; removes the two-threads limit |
+| GitHub issues and pull requests | `v0.3` | #44 | Through the host's `gh` |
+| Interactive widgets in replies | `v0.5` | #52 | Charts, diagrams and more, drawn from data |
+| Generate and edit images | `v0.5` | #90 | With any connected provider that can |
+
 ## Backlog
 
 | Feature | Issue | Note |
 | --- | --- | --- |
-| Change an answer | #39 | Forks the thread; files do not roll back |
-| Worktrees | #40 | A thread in its own git worktree; removes the two-threads limit |
 | MCP servers | #41 | Tool definitions count toward the prompt budget |
 | Scheduled tasks | #42 | Prompts that start a thread on a schedule |
 | Multiple hosts | #43 | Other slk hosts in one client |
-| GitHub issues and pull requests | #44 | Through the host's `gh` |
-| Safe remote images | #45 | Click to load, or a host-side fetch from allowed sites |
 | Linux builds | #46 | Needs a release pipeline and a service unit |
