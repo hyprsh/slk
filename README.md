@@ -1,80 +1,179 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+  <img src="docs/images/logo-light.svg" width="72" alt="">
+</picture>
+
 # slk
 
-A coding agent that runs on your Mac and is used from a browser, the Android web app, or the iOS app. See `docs/` for
-the architecture, design system, and features.
+**A fast, minimal coding agent that lives on your Mac.**<br>
+Start it at your desk. Answer it from your phone.
 
-## Run slk
+[![CI](https://github.com/hyprsh/slk/actions/workflows/ci.yml/badge.svg)](https://github.com/hyprsh/slk/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-1f1f1e)](LICENSE)
+![macOS on Apple silicon](https://img.shields.io/badge/macOS-Apple_silicon-1f1f1e)
 
-slk runs as a launchd agent of your user: it starts at login, starts again after a crash, and keeps the Mac awake while
-a thread works. First install dependencies (which installs the pinned Bun into `node_modules/.bin/bun`) with
-`bun install`, then from the repository's folder:
+[Quick start](#quick-start) · [On your phone](#on-your-phone) · [Make it yours](#make-it-yours) · [Manage slk](#manage-slk) · [Roadmap](#roadmap)
 
-|                                  |                                                   |
-| -------------------------------- | ------------------------------------------------- |
-| Install, or update after pulling | `./node_modules/.bin/bun run install-service`     |
-| Stop until the next login        | `launchctl kill SIGTERM gui/$(id -u)/sh.hypr.slk` |
-| Start again                      | `launchctl kickstart gui/$(id -u)/sh.hypr.slk`    |
-| Remove                           | `./node_modules/.bin/bun run remove-service`      |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
+  <img src="docs/images/hero-light.png" alt="A thread in slk on the desktop, with code and the files it changed, beside a phone where slk asks to run a command">
+</picture>
 
-`install-service` builds slk, installs it to `~/.local/bin/slk`, writes `~/Library/LaunchAgents/sh.hypr.slk.plist`,
-(re)starts it, and prints the link that signs a browser in. slk listens on `http://127.0.0.1:7718`. `remove-service`
-removes the agent and the program and keeps your data.
+</div>
 
-- **Data:** `~/.slk`, readable by you alone. It is kept when slk is removed.
-- **Sign-in link:** `~/.slk/link`. It holds the token: do not share it.
-- **Log:** `~/.slk/logs/slk.log`, with the previous one in `slk.log.1`. It holds no token.
+## Quick start
 
-Only one slk can use `~/.slk` at a time: an slk started by hand while the service runs ends and says so.
+You need a Mac with Apple silicon and Apple's command line tools (`xcode-select --install`).
 
-**Connect a provider** in Settings (the `…` menu, or the settings at the foot of the logo's menu) → Providers →
-Connect: paste an API key, which the provider checks before slk keeps it, or sign in with your subscription. Keys and
-sign-ins are kept in `~/.slk/auth.json`, readable by you alone, and survive a restart. The service gets no API keys from
-your shell; a key in slk's own environment (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`,
-`GEMINI_API_KEY`, `XAI_API_KEY`, for example by `launchctl setenv`) is used while none is kept in Settings.
+```sh
+curl -fsSL https://raw.githubusercontent.com/hyprsh/slk/main/install.sh | sh
+```
 
-## The iOS app
+This downloads the source, builds it, starts slk in the background and prints a link. Then:
 
-On iPhones (including the iPhone Duo), slk is a native app ([docs/architecture.md](docs/architecture.md)): a SwiftUI
-shell around a web view that loads the page from the host, so changes to slk itself only need `install-service` and the
-page's Reload. A new build is needed only when the shell changes, and at least every 90 days, when a TestFlight build
-expires. Android can use the installed web app.
+1. **Open the link.** It signs your browser in.
+2. **Connect a provider** in Settings → Providers, with an API key or your subscription.
+3. **Create a project** from a folder on your Mac, and say what you want done.
 
-It needs Xcode 27.1 or later and XcodeGen (`brew install xcodegen`). In `ios/`:
+<details>
+<summary>Prefer to read the code first?</summary>
 
-|                                |                                                                                                                                        |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Build for the simulator        | `./build.sh`                                                                                                                           |
-| Upload to TestFlight           | `SLK_HOST=https://… ASC_KEY_ID=… ASC_ISSUER_ID=… SLK_TEAM=… ./build.sh testflight`                                                     |
-| Drill the Duo in the simulator | `TEST_RUNNER_SLK_LINK=<link> xcodebuild test -project slk.xcodeproj -scheme slk -destination 'platform=iOS Simulator,name=iPhone Duo'` |
+<br>
 
-The App Store Connect key is `~/.appstoreconnect/private_keys/AuthKey_<id>.p8`; an App Manager key cannot use Apple's
-cloud signing, so the Apple Distribution certificate is in the login keychain and the profile "slk App Store" in
-Xcode's folder. Each upload goes to internal TestFlight testing automatically.
+```sh
+git clone https://github.com/hyprsh/slk.git
+cd slk
+./install.sh
+```
 
-To automate TestFlight uploads on GitHub Actions ([`.github/workflows/ios-testflight.yml`](.github/workflows/ios-testflight.yml),
-runs on `xcode-27` every 2 months and on manual dispatch), configure these repository secrets: `SLK_HOST`, `SLK_TEAM`,
-`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY_BASE64`, `APPLE_DIST_CERT_P12_BASE64`, `APPLE_DIST_CERT_PASSWORD`, and
-`APPLE_PROVISIONING_PROFILE_BASE64`.
+[`install.sh`](install.sh) installs the clone it is in. It fetches the [Bun](https://bun.com) version that slk is built with and changes nothing else about your system's tools.
+
+</details>
+
+## What you get
+
+- **A thread that reads like a document.** Your prompts are the headings. The agent's work folds into one quiet line that you can open.
+- **An inbox for agents.** Run many threads at once. slk shows which ones need you and which have news.
+- **Your say first.** Commands ask before they run, and so does anything outside the project's folder. Allow one command for good, or all of them, per project.
+- **Review built in.** See every changed file, read its diff and mark it reviewed.
+- **Your choice of model.** Anthropic, OpenAI, Google Gemini, xAI and OpenRouter.
+- **Work that survives.** Threads are saved as they go. After a crash or a restart, slk picks up where it was.
+- **Small and quick.** One 79 MB executable that starts in about 14 ms and idles at about 38 MB of memory.
+
+## On your phone
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-dark.png">
+  <img src="docs/images/phone-light.png" width="760" alt="slk on a phone: the inbox, a question from the agent, and a thread">
+</picture>
+</div>
+
+slk listens only on your Mac. [Tailscale](https://tailscale.com) gives your own devices a private HTTPS address for it:
+
+```sh
+tailscale serve --bg 7718
+```
+
+It prints an address such as `https://your-mac.your-tailnet.ts.net`. To sign your phone in, open that address followed by the `/#token=…` part of the link in `~/.slk/link`.
+
+- **Android:** install the page as an app from Chrome's menu, then turn on notifications in slk's Settings.
+- **iPhone:** use it in Safari, or [build the iOS app](ios/README.md) for notifications and the iPhone Duo. That needs an Apple Developer account.
+
+> [!WARNING]
+> The link holds your token, and whoever has it can run commands on your Mac. Do not share it, and do not put slk on the public internet.
+
+## Make it yours
+
+Everything is a plain Markdown file:
+
+| File                                                                  | What it does                             |
+| --------------------------------------------------------------------- | ---------------------------------------- |
+| `~/.slk/AGENTS.md`                                                    | Instructions for every project           |
+| `AGENTS.md` in a project                                              | Instructions for that project            |
+| `~/.slk/commands/<name>.md`                                           | A prompt you can run as `/name`          |
+| `.agents/skills/<name>/SKILL.md`, in a project or in your home folder | A skill the agent loads when it needs it |
+
+In the composer, `/` names a command or a skill, and `@` a file or another thread.
+
+<details>
+<summary>Keyboard shortcuts</summary>
+
+<br>
+
+| Keys | Action                     |
+| ---- | -------------------------- |
+| ⌘K   | Commands and search        |
+| ⌘J   | Switch threads             |
+| ⌥J   | Next thread that needs you |
+| ⌘⇧O  | New thread                 |
+| ⌘⇧B  | Inbox and projects         |
+
+</details>
+
+## Manage slk
+
+slk starts at login, restarts after a crash, and keeps your Mac awake while a thread works.
+
+| To                        | Do this                                                               |
+| ------------------------- | --------------------------------------------------------------------- |
+| **Update**                | Run the install command again                                         |
+| **Show the sign-in link** | `cat ~/.slk/link`                                                     |
+| **Read the log**          | `tail -f ~/.slk/logs/slk.log`                                         |
+| **Stop until next login** | `launchctl kill SIGTERM gui/$(id -u)/sh.hypr.slk`                     |
+| **Start again**           | `launchctl kickstart gui/$(id -u)/sh.hypr.slk`                        |
+| **Remove**                | `cd ~/.local/share/slk && ./node_modules/.bin/bun run remove-service` |
+
+The source is in `~/.local/share/slk`, unless you installed from your own clone: then update with `git pull && ./install.sh`, and remove from there.
+
+Your threads, settings and keys stay in `~/.slk`, readable by you alone. Removing slk keeps that folder and the source; delete them yourself if you want them gone.
+
+<details>
+<summary>API keys from the environment</summary>
+
+<br>
+
+The service does not see your shell's variables. Without a key in Settings, slk uses one from its own environment: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` or `XAI_API_KEY`. Set one with `launchctl setenv`, then stop and start slk.
+
+</details>
 
 ## Google AI Ultra sign-in
 
-Google lets each app sign in with an OAuth client of its own, and slk ships none, so the Google AI Ultra plan signs in
-with a client you make once:
+The other providers need no setup. The Google AI Ultra plan signs in through a Google client of your own, which you make once:
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a project (or choose one).
 2. **APIs & Services → Library:** enable the **Generative Language API**.
-3. **APIs & Services → OAuth consent screen:** user type **External**, publishing status **Testing**; add yourself
-   under **Test users**; add the scopes `openid`, `email`, `profile` and
-   `https://www.googleapis.com/auth/generative-language.peruserquota`.
-4. **APIs & Services → Credentials → Create credentials → OAuth client ID:** application type **Desktop app**. Copy
-   the **Client ID** and the **Client secret**.
-5. In slk, Settings → Providers → Google AI Ultra plan → Connect: paste both, Save client, then **Sign in with
-   Google**.
+3. **APIs & Services → OAuth consent screen:** user type **External**, publishing status **Testing**. Add yourself under **Test users**, and add the scopes `openid`, `email`, `profile` and `https://www.googleapis.com/auth/generative-language.peruserquota`.
+4. **APIs & Services → Credentials → Create credentials → OAuth client ID:** application type **Desktop app**. Copy the **Client ID** and the **Client secret**.
+5. In slk, **Settings → Providers → Google AI Ultra plan → Connect:** paste both, choose **Save client**, then **Sign in with Google**.
 
-On the Mac the sign-in finishes by itself. On a phone the last page (an address on `127.0.0.1`) does not load: copy
-its address from the address bar and paste it into Settings. In testing mode Google's refresh tokens last 7 days, so
-you sign in again each week; publishing the app, or having Google verify it, lifts that.
+On the Mac the sign-in finishes by itself. On a phone the last page (an address on `127.0.0.1`) does not load: copy its address from the address bar and paste it into Settings.
+
+In testing mode Google's sign-in lasts 7 days, so you sign in again each week. Publishing the app, or having Google verify it, lifts that.
+
+## Roadmap
+
+| Milestone                                         | Theme                              |
+| ------------------------------------------------- | ---------------------------------- |
+| [v0.1](https://github.com/hyprsh/slk/milestone/2) | Daily use                          |
+| [v0.2](https://github.com/hyprsh/slk/milestone/3) | Reliable and complete on the phone |
+| [v0.3](https://github.com/hyprsh/slk/milestone/4) | Parallel work                      |
+| [v0.4](https://github.com/hyprsh/slk/milestone/5) | Find your way in long threads      |
+| [v0.5](https://github.com/hyprsh/slk/milestone/6) | See the result in the thread       |
+
+## Development
+
+```sh
+bun install                              # any Bun; it fetches the pinned one, used from here on
+./node_modules/.bin/bun run build        # dist/slk
+./node_modules/.bin/bun run dev          # hot reloading, with data of its own in .dev
+./node_modules/.bin/bun run verify       # checks and the tests your change affects
+```
+
+How it is built and why is in [architecture](docs/architecture.md), what it does in [features](docs/design/features.md), and how it looks in the [design system](docs/design/system.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+[MIT](LICENSE)

@@ -39,7 +39,7 @@ Code, API and UI use these words. Never use "session".
 ## Tools, web & prompt budget
 
 - **Fixed tool set:** `read`, `write`, `edit`, `bash`, `ask_user`, `skill`, `web_search`, `web_fetch`. No plugins or MCP in `v0.1`.
-- **Commands (`bash`):** 120 s default timeout, 600 s max, `/dev/null` stdin. Each command runs in its own process group, which slk kills on completion, timeout, Stop, or host exit (no background processes until `v0.2`). Active command PGIDs are noted in `<home>/running` and reaped on startup after `kill -9`.
+- **Commands (`bash`):** 120 s default timeout, 600 s max, `/dev/null` stdin. Each command runs in its own process group, which slk kills on completion, timeout, Stop, or host exit (no background processes until `v0.5`). Active command PGIDs are noted in `<home>/running` and reaped on startup after `kill -9`.
 - **Crash recovery:** `read`, `ask_user`, `web_search`, and `web_fetch` are replay-safe (`replay: "safe"`). `bash`, `edit`, and `write` are never re-run after an interruption; the model is told what happened (with output committed so far) and decides. Crash loops stop at pi-durable's retry/restart limits.
 - **Image worker:** `host/image-worker.ts` is an explicit entry point with embedded `@earendil-works/pi-images` WASM. It imports an unexported pi-durable internal file, so it must be re-verified on every engine upgrade; it never silently falls back to main-thread resizing (which blocks for ~120 ms).
 - **Web tools (`host/web.ts`):** `web_search` and `web_fetch` each run as a separate low-effort request to the thread's own model using the provider's native web tool (injected via `onPayload`), returning the text answer with source URLs. They do not run inside the main turn because pi-ai drops provider-native tool state between turns; running on the thread's own model ensures the provider supports it, and low effort avoids multi-minute thinking stalls. Neither asks permission because requests go only to the active provider and never touch `localhost`.
@@ -57,6 +57,7 @@ Code, API and UI use these words. Never use "session".
 
 ## Host, providers & service
 
+- **Installer:** `install.sh` (README's `curl … | sh`) keeps a clone of `main` in `~/.local/share/slk`, or uses the clone it is run from, fetches the pinned Bun from npm when there is none yet, and runs `install-service`. Running it again updates slk.
 - **Service:** `bun run install-service` builds and atomically installs `~/.local/bin/slk` and a `launchd` user agent (`~/Library/LaunchAgents/sh.hypr.slk.plist`, restarts on crash, stays stopped on clean exit). Logs rotate at 10 MB (`~/.slk/logs/slk.log` + `.1`). Holds `caffeinate -i -w <pid>` only while at least one thread is working.
 - **Providers (`host/providers.ts`):** Anthropic, OpenAI, OpenAI Codex, OpenRouter, Google Gemini, Google AI Ultra (requires the user's own Google Cloud Desktop OAuth client — slk ships none), and xAI. Credentials live in `<home>/auth.json` (`0600`, atomic write), falling back to environment variables when unset; API keys are verified against the provider before saving. Settings live in `<home>/settings.json`. Google's APIs load lazily via `lazyApi` so their SDK stays out of idle memory.
 
