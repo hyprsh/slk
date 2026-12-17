@@ -480,6 +480,17 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
     print("slk: no device token for APNs: \(error.localizedDescription)")
   }
 
+  // The host wakes the app when a thread has ended whose Live Activity it may not be able to end (host/live.ts).
+  func application(
+    _ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any],
+    fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void
+  ) {
+    Task {
+      await LiveActivities.shared.clear()
+      done(.newData)
+    }
+  }
+
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification
   ) async -> UNNotificationPresentationOptions {
@@ -552,19 +563,25 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
 enum Host {
   /** Posts a body as JSON. Returns why the host did not take it, if it did not, and throws when it did not answer. */
   static func post(_ path: String, _ body: [String: Any]) async throws -> String? {
+    let (data, status) = try await ask("POST", path, JSONSerialization.data(withJSONObject: body))
+    switch status {
+    case 204: return nil
+    case 401: return "slk is not signed in here."
+    default: return String(decoding: data, as: UTF8.self)
+    }
+  }
+
+  /** Asks the host as the page would, signed in with its cookie. Returns the answer and its status. */
+  static func ask(_ method: String, _ path: String, _ body: Data? = nil) async throws -> (Data, Int) {
     var request = URLRequest(url: Shell.host.appending(path: path), timeoutInterval: 20)
-    request.httpMethod = "POST"
-    request.httpBody = try JSONSerialization.data(withJSONObject: body)
+    request.httpMethod = method
+    request.httpBody = body
     let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
     request.httpShouldHandleCookies = false
     request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(
       with: cookies.filter { $0.domain == Shell.host.host() })
     let (data, response) = try await URLSession.shared.data(for: request, delegate: NoRedirects())
-    switch (response as? HTTPURLResponse)?.statusCode {
-    case 204: return nil
-    case 401: return "slk is not signed in here."
-    default: return String(decoding: data, as: UTF8.self)
-    }
+    return (data, (response as! HTTPURLResponse).statusCode)
   }
 }
 
@@ -603,6 +620,22 @@ final class LiveActivities {
     for activity in Activity<ThreadAttributes>.activities {
       if let token = activity.pushToken { Task { await send(token, thread: activity.attributes.thread) } }
     }
+    Task { await clear() }
+  }
+
+  /**
+   * Ends the activities of threads that no longer work. The host cannot end one whose token it does not have: iOS may
+   * withhold it until the user has allowed the activity, and from an app that does not run.
+   */
+  func clear() async {
+    // Before the host is asked: one that starts meanwhile is not in its answer.
+    let shown = Activity<ThreadAttributes>.activities
+    guard !shown.isEmpty, let (data, status) = try? await Host.ask("GET", "api/live"), status == 200,
+      let active = try? JSONDecoder().decode([String].self, from: data)
+    else { return }
+    for activity in shown where !active.contains(activity.attributes.thread) {
+      await activity.end(nil, dismissalPolicy: .immediate)
+    }
   }
 
   private func follow(_ activity: Activity<ThreadAttributes>) {
@@ -625,7 +658,10 @@ final class LiveActivities {
       "token": token.map { String(format: "%02x", $0) }.joined(), "environment": Shell.apnsEnvironment,
     ]
     if let thread { body["thread"] = thread }
+    // iOS wakes the app for a token for a few seconds only, unless it asks for more: 30 s at most, over `Host`'s 20.
+    let time = UIApplication.shared.beginBackgroundTask()
     // One that does not arrive is given again with the next page, or when the app is opened (`give`).
     _ = try? await Host.post("api/live", body)
+    UIApplication.shared.endBackgroundTask(time)
   }
 }

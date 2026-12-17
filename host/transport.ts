@@ -643,7 +643,8 @@ export function createTransport(build: string, push: Push, providers: Providers)
 
   /**
    * The files of `/api/` that are not the WebSocket, for a signed-in request whose `Origin` is
-   * checked: `POST /api/upload`, `POST /api/answer`, `POST /api/live`, `GET /api/attachment` and `GET /api/file`. The rest is 404.
+   * checked: `POST /api/upload`, `POST /api/answer`, `POST /api/live`, `GET /api/live`,
+   * `GET /api/attachment` and `GET /api/file`. The rest is 404.
    */
   async function files(request: Request, route: string): Promise<Response> {
     const query = new URL(request.url, "http://localhost").searchParams;
@@ -678,6 +679,11 @@ export function createTransport(build: string, push: Push, providers: Providers)
           thread: args.thread === undefined ? null : id(args.thread, "thread"),
         });
         return new Response(null, { status: 204 });
+      }
+      if (route === "GET /api/live") {
+        const all = [...engine.threads(), ...engine.threads({ archived: true })];
+        const active = all.filter(({ state }) => state === "working" || state === "waiting");
+        return Response.json(active.map(({ id }) => id));
       }
       if (route === "GET /api/attachment") {
         const image = await engine.attachment(

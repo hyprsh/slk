@@ -92,6 +92,8 @@ test("a notification for each need as it starts, once, with the thread to open, 
       badge: 1,
       sound: "default",
       "thread-id": one.id,
+      // It wakes the app too, which ends the thread's Live Activity.
+      "content-available": 1,
     },
     thread: one.id,
   });
@@ -120,6 +122,8 @@ test("a notification for each need as it starts, once, with the thread to open, 
     badge: 2,
     "thread-id": two.id,
   });
+  // Its Live Activity goes on: the app is not woken.
+  expect(asked.payload.aps).not.toHaveProperty("content-available");
   expect(asked.collapseId).toBe(two.id);
 
   // The permission is answered: the thread works, and the badge drops to 1, alone. It asks a question then: the

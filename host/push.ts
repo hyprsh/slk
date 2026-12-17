@@ -248,10 +248,24 @@ function createApns(home: string, servers: { production: string; sandbox: string
     /**
      * A notification of `thread`, which a tap opens (`thread` beside `aps`): a newer one of the same thread replaces it
      * (the collapse id), and APNs keeps it 24 hours for a device it cannot reach. With `answerable` it has buttons.
+     * When the thread has `ended`, it wakes the app too, which ends the Live Activity if the host could not.
      */
-    alert(thread: string, title: string, why: string, badge: number, answerable: Answerable | undefined) {
+    alert(
+      thread: string,
+      title: string,
+      why: string,
+      badge: number,
+      answerable: Answerable | undefined,
+      ended: boolean,
+    ) {
       const body = answerable?.shown ? `${why}\n${answerable.shown}` : why;
-      const aps = { alert: { title, body }, badge, sound: "default", "thread-id": thread };
+      const aps = {
+        alert: { title, body },
+        badge,
+        sound: "default",
+        "thread-id": thread,
+        "content-available": ended ? 1 : undefined,
+      };
       return send(
         answerable ? { aps: { ...aps, category: answerable.category }, thread, ask: answerable.ask } : { aps, thread },
         {
@@ -260,6 +274,17 @@ function createApns(home: string, servers: { production: string; sandbox: string
           "apns-expiration": String(Math.floor(Date.now() / 1000) + keptFor),
           "apns-collapse-id": thread,
         },
+      );
+    },
+
+    /**
+     * Wakes the app, and shows nothing: APNs wants the low priority for it, and iOS may hold it back. Not kept for a
+     * device APNs cannot reach, as `badge`.
+     */
+    wake() {
+      return send(
+        { aps: { "content-available": 1 } },
+        { "apns-push-type": "background", "apns-priority": "5", "apns-expiration": "0" },
       );
     },
 
@@ -290,7 +315,7 @@ export function createPush(
     apnsTests.length === 2 ? { production: apnsTests[0]!, sandbox: apnsTests[1]! } : apnsServers,
   );
   let visible: (thread: string) => boolean;
-  const activities = createLive(join(home, "apns-live.json"), apns.live, writeSecret, live);
+  const activities = createLive(join(home, "apns-live.json"), apns.live, writeSecret, apns.wake, live);
   const keysFile = join(home, "push-keys.json");
   const subscriptionsFile = join(home, "push-subscriptions.json");
   let keys: Promise<Keys> | undefined;
@@ -467,7 +492,7 @@ export function createPush(
     const tag = `thread-${thread.id}`;
     // APNs on its own: web push's subscriptions do not wait for it.
     apns
-      .alert(thread.id, title, body, badge, answerable)
+      .alert(thread.id, title, body, badge, answerable, thread.need === "unread" || thread.need === "failed")
       .catch((error) => log(`APNs failed: ${(error as Error).message}`));
     const results = await Promise.all(
       devices.map((one) => {
@@ -597,7 +622,7 @@ export function createPush(
       const one = { id: thread, project: String(row.project), title: String(row.title), failure: "", need };
       const { body, answerable } = await why(engine, one);
       const badge = all.filter((other) => needs(other).length > 0).length;
-      await apns.alert(thread, titleOf(engine, one), body, badge, answerable);
+      await apns.alert(thread, titleOf(engine, one), body, badge, answerable, false);
     },
   };
 }

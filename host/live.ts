@@ -1,6 +1,6 @@
 // Live Activities of the slk app on iOS (docs/architecture.md): the host starts one for a thread that has
-// worked for a while, tells it what the thread is doing, and ends it, by ActivityKit's pushes. The app only gives the
-// tokens they are sent to (ios/Sources/SlkApp.swift), and draws them (ios/Widgets).
+// worked for a while, tells it what the thread is doing, and ends it, by ActivityKit's pushes. The app gives the
+// tokens they are sent to, ends those the host could not (ios/Sources/SlkApp.swift), and draws them (ios/Widgets).
 import { existsSync, readFileSync } from "node:fs";
 import { describe } from "./calls.ts";
 import type { Thread } from "./contract.ts";
@@ -40,12 +40,13 @@ function words({ name, args }: Doing) {
 
 /**
  * Live Activities for the host whose file of tokens is `file`, sent with `send`, which says `gone` when a token is no
- * longer valid. `write` writes a file that only its owner can read. `times` are the tests' in place of the usual ones.
+ * longer valid. `write` writes a file that only its owner can read. `wake` wakes the app on every device. `times` are the tests' in place of the usual ones.
  */
 export function createLive(
   file: string,
   send: Send,
   write: (path: string, text: string) => void,
+  wake: () => Promise<void>,
   times: { begins: number; every: number } = usual,
 ) {
   let tokens: LiveToken[] | undefined;
@@ -155,6 +156,9 @@ export function createLive(
         clearTimeout(work?.timer);
         works.delete(id);
         const own = stored().filter((one) => one.thread === id);
+        // iOS gives an activity's token once the user has allowed it, and to an app that runs. Where there is none, the app
+        // ends the activity itself when it is woken, or opened.
+        if (work?.started && own.length < stored().filter((one) => one.thread === null).length) wake().catch(log);
         if (own.length === 0) continue;
         keep(stored().filter((one) => one.thread !== id));
         tell(own, "end", thread, true).catch(log);
