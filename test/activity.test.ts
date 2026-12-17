@@ -1,17 +1,8 @@
-// The words for what the agent did with its tools (web/activity.ts): the line that counts a run of calls, the line
+// The words for what the agent did with its tools (web/activity.ts and host/calls.ts): the line that counts a run of calls, the line
 // while one is under way, what counts as a run of tests, and the lines of a diff.
 import { expect, test } from "bun:test";
-import {
-  changed,
-  describe,
-  diffOf,
-  isTestRun,
-  kindOf,
-  lineCount,
-  summarize,
-  working,
-  written,
-} from "../web/activity.ts";
+import { describe, isTestRun, kindOf } from "../host/calls.ts";
+import { changed, diffOf, lineCount, summarize, working, written } from "../web/activity.ts";
 import type { Call } from "../web/transcript.ts";
 
 let lastId = 0;
@@ -159,6 +150,10 @@ test("a command runs tests when it names a test runner, or the test command of a
     expect([command, isTestRun(command)]).toEqual([command, false]);
   }
   expect(kindOf(bash("bun test"))).toBe("test");
+  // Many options do not hold up the host, which tells a command in words too.
+  const start = performance.now();
+  expect(isTestRun(`bun${" -C".repeat(200)}`)).toBe(false);
+  expect(performance.now() - start).toBeLessThan(1000);
   expect(kindOf(bash("bun run build"))).toBe("command");
 });
 

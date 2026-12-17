@@ -17,13 +17,12 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { describe, kindOf } from "../host/calls.ts";
 import type { ReadDetails } from "../host/contract.ts";
 import {
   changed,
   type DiffLine,
-  describe,
   diffOf,
-  kindOf,
   lineCount,
   summarize,
   waitingForPermission,

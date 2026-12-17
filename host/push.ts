@@ -16,6 +16,7 @@ import type {
 import type { Engine } from "./engine.ts";
 import { failureTitles } from "./failure-titles.ts";
 import { type Need, needs } from "./inbox.ts";
+import { createLive, type LiveToken } from "./live.ts";
 import { showable } from "./showable.ts";
 
 /**
@@ -165,7 +166,14 @@ function createApns(home: string, servers: { production: string; sandbox: string
    * What else goes wrong is logged, with the device token's last 6 characters alone, and the next notification tries
    * again.
    */
-  async function deliver(config: ApnsConfig, one: AppDevice, payload: string, headers: Record<string, string>) {
+  async function deliver(
+    config: ApnsConfig,
+    one: Pick<AppDevice, "token" | "environment">,
+    payload: string,
+    headers: Record<string, string>,
+  ) {
+    const topic =
+      headers["apns-push-type"] === "liveactivity" ? `${config.topic}.push-type.liveactivity` : config.topic;
     const named = `…${one.token.slice(-6)}`;
     let status: number;
     let text: string;
@@ -177,7 +185,7 @@ function createApns(home: string, servers: { production: string; sandbox: string
         headers: new Headers({
           ...headers,
           authorization: `bearer ${await bearer(config)}`,
-          "apns-topic": config.topic,
+          "apns-topic": topic,
         }),
         body: payload,
         redirect: "manual",
@@ -219,6 +227,12 @@ function createApns(home: string, servers: { production: string; sandbox: string
   }
 
   return {
+    /** Sends a Live Activity's event to its token (host/live.ts). */
+    async live(to: LiveToken, payload: string, headers: Record<string, string>) {
+      const config = await loadConfig();
+      return config !== null && deliver(config, to, payload, headers);
+    },
+
     /** Whether there is a device to send to. */
     any: () => stored().size > 0,
 
@@ -263,14 +277,20 @@ function createApns(home: string, servers: { production: string; sandbox: string
 /**
  * Push for the host whose data folder is `home`. `tests` are the origins of the tests' push services, which are
  * known services too (SLK_TEST_PUSH, see host/main.ts), and `apnsTests` those of the tests' APNs, production's and the
- * sandbox's, in place of Apple's (SLK_TEST_APNS).
+ * sandbox's, in place of Apple's (SLK_TEST_APNS). `live` are the tests' times of the Live Activities (SLK_TEST_LIVE).
  */
-export function createPush(home: string, tests: readonly string[], apnsTests: readonly string[]) {
+export function createPush(
+  home: string,
+  tests: readonly string[],
+  apnsTests: readonly string[],
+  live?: { begins: number; every: number },
+) {
   const apns = createApns(
     home,
     apnsTests.length === 2 ? { production: apnsTests[0]!, sandbox: apnsTests[1]! } : apnsServers,
   );
   let visible: (thread: string) => boolean;
+  const activities = createLive(join(home, "apns-live.json"), apns.live, writeSecret, live);
   const keysFile = join(home, "push-keys.json");
   const subscriptionsFile = join(home, "push-subscriptions.json");
   let keys: Promise<Keys> | undefined;
@@ -508,6 +528,9 @@ export function createPush(home: string, tests: readonly string[], apnsTests: re
     /** Keeps a device of the slk app, for APNs. */
     subscribeApns: (device: ApnsDevice) => apns.subscribe(device),
 
+    /** Keeps a token for the Live Activities of the app. */
+    takeLive: (token: LiveToken) => activities.take(token),
+
     /**
      * Follows the engine's threads: a thread that starts needing its user, for a reason it did not have before (it
      * waits, it failed, or it finished and is unread), gets a notification, unless a visible page shows it (`shown`).
@@ -516,6 +539,7 @@ export function createPush(home: string, tests: readonly string[], apnsTests: re
      */
     follow(engine: Engine, shown: (thread: string) => boolean) {
       visible = shown;
+      activities.follow(engine, shown);
       const all = () => [...engine.threads(), ...engine.threads({ archived: true })];
       // What each thread needed at the last change, and whether it was unread: a thread that is restored from the
       // archive needs its user for its unread reply again, which is not a new need.

@@ -157,6 +157,12 @@ function deviceToken(value: unknown): string {
   }
   return value.toLowerCase();
 }
+function apnsEnvironment(value: unknown): "sandbox" | "production" {
+  if (value !== "sandbox" && value !== "production") {
+    throw new Refused("The environment must be sandbox or production.");
+  }
+  return value;
+}
 /** The origin a page uses slk at, which a notification opens a thread at. */
 function origin(value: unknown): string {
   if (typeof value !== "string" || !/^https?:\/\/[\w.-]+(:\d{1,5})?$/.test(value)) {
@@ -441,11 +447,7 @@ export function createTransport(build: string, push: Push, providers: Providers)
       }
       case "subscribeApns": {
         const args = fields(given, ["token", "environment"]);
-        const environment = args.environment;
-        if (environment !== "sandbox" && environment !== "production") {
-          throw new Refused("The environment must be sandbox or production.");
-        }
-        push.subscribeApns({ token: deviceToken(args.token), environment });
+        push.subscribeApns({ token: deviceToken(args.token), environment: apnsEnvironment(args.environment) });
         return answer(null);
       }
       case "saveKey": {
@@ -641,7 +643,7 @@ export function createTransport(build: string, push: Push, providers: Providers)
 
   /**
    * The files of `/api/` that are not the WebSocket, for a signed-in request whose `Origin` is
-   * checked: `POST /api/upload`, `POST /api/answer`, `GET /api/attachment` and `GET /api/file`. The rest is 404.
+   * checked: `POST /api/upload`, `POST /api/answer`, `POST /api/live`, `GET /api/attachment` and `GET /api/file`. The rest is 404.
    */
   async function files(request: Request, route: string): Promise<Response> {
     const query = new URL(request.url, "http://localhost").searchParams;
@@ -664,6 +666,17 @@ export function createTransport(build: string, push: Push, providers: Providers)
         push
           .stillWaits(engine, String(given!.thread))
           .catch((error) => console.error(`slk: push: ${(error as Error).message}`));
+        return new Response(null, { status: 204 });
+      }
+      if (route === "POST /api/live") {
+        const bytes = await bodyOf(request, 64 * 1024);
+        if (!bytes) return new Response("The token is too long.", { status: 413 });
+        const args = fields(JSON.parse(new TextDecoder().decode(bytes)), ["token", "environment", "thread"]);
+        push.takeLive({
+          token: deviceToken(args.token),
+          environment: apnsEnvironment(args.environment),
+          thread: args.thread === undefined ? null : id(args.thread, "thread"),
+        });
         return new Response(null, { status: 204 });
       }
       if (route === "GET /api/attachment") {

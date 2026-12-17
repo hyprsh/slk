@@ -23,11 +23,12 @@ ignorePatterns = ["web/ui"]
 "import/no-cycle" = "error"
 "import/no-restricted-paths" = ["error", {
   zones = [
-    { target = "./web", from = "./host", except = ["./contract.ts", "./inbox.ts", "./failure-titles.ts", "./names.ts", "./unseen.ts"], message = "web/ may only import shared modules from host/ (contract.ts, inbox.ts, failure-titles.ts, names.ts, unseen.ts)." },
+    { target = "./web", from = "./host", except = ["./contract.ts", "./inbox.ts", "./failure-titles.ts", "./names.ts", "./unseen.ts", "./calls.ts"], message = "web/ may only import shared modules from host/ (contract.ts, inbox.ts, failure-titles.ts, names.ts, unseen.ts, calls.ts)." },
     { target = "./host", from = "./web", message = "host/ must not import from web/." },
     { target = "./host/contract.ts", from = "./host", message = "host/contract.ts must stay dependency-free." },
     { target = "./host/names.ts", from = "./host", message = "host/names.ts must stay dependency-free." },
     { target = "./host/unseen.ts", from = "./host", message = "host/unseen.ts must stay dependency-free." },
+    { target = "./host/calls.ts", from = "./host", message = "host/calls.ts must stay dependency-free." },
     { target = "./host/inbox.ts", from = "./host", except = ["./contract.ts"], message = "host/inbox.ts may only import types from host/contract.ts." },
     { target = "./host/failure-titles.ts", from = "./host", except = ["./contract.ts"], message = "host/failure-titles.ts may only import types from host/contract.ts." },
   ],

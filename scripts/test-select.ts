@@ -41,7 +41,7 @@ const NON_CODE_FILES = new Set([
 /** Leaf host modules mapped to the tests exercising them over HTTP/WS/Chrome. Unlisted host/ files run all. */
 const HOST_E2E_MAP: Record<string, readonly string[]> = {
   "host/service.ts": ["test/service.test.ts", "test/host.test.ts"],
-  "host/push.ts": ["test/push.test.ts", "test/apns.test.ts", "test/push-page.test.ts"],
+  "host/push.ts": ["test/push.test.ts", "test/apns.test.ts", "test/live.test.ts", "test/push-page.test.ts"],
   "host/redact.ts": [
     "test/errors.test.ts",
     "test/providers.test.ts",

@@ -17,7 +17,9 @@ targets:
   slk:
     type: application
     platform: iOS
-    sources: [Sources]
+    sources: [Sources, Shared]
+    dependencies:
+      - target: slkWidgets
     scheme:
       testTargets: [slkUITests]
     # Push (docs/architecture.md): exporting for App Store Connect turns development into production.
@@ -29,6 +31,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: sh.hypr.slk.ios
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # The profile that `build.sh testflight` signs with.
+        SLK_PROFILE: slk App Store
     info:
       path: Sources/Info.plist
       properties:
@@ -44,12 +48,30 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        NSSupportsLiveActivities: true
         NSCameraUsageDescription: Take a photo to attach to a prompt.
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         # The host the shell opens; override via SLK_HOST when building (the page signs in with its token).
         SLKHost: $(SLK_HOST)
+  # The Live Activity of a thread that works (#67).
+  slkWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sh.hypr.slk.ios.widgets
+        SLK_PROFILE: slk Widgets App Store
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: slk
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   # The Duo drill in the simulator: unfold, turn, the keyboard, and whether taps still land (#25, #58).
   slkUITests:
     type: bundle.ui-testing

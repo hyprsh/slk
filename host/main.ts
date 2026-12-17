@@ -52,6 +52,9 @@ async function serve() {
   const testPush = (process.env.SLK_TEST && process.env.SLK_TEST_PUSH) || "";
   // SLK_TEST_APNS, under SLK_TEST alone, names the tests' APNs in place of Apple's: production's, a comma, the sandbox's.
   const testApns = (process.env.SLK_TEST && process.env.SLK_TEST_APNS) || "";
+  // SLK_TEST_LIVE, under SLK_TEST alone, is how long a thread works before it has a Live Activity and how long an
+  // update of one waits for the next, as `<begins>,<every>` in milliseconds.
+  const [begins, every] = ((process.env.SLK_TEST && process.env.SLK_TEST_LIVE) || "").split(",").map(Number);
   // SLK_TEST is the address of the tests' provider, whose models are `scripted`, `title` and `thinking`, which takes
   // an effort; `title` takes no pictures, and with SLK_TEST_TITLE it is the cheapest, which writes the titles. SLK_TEST_ORIGINS is the address
   // of the tests' stand-in for the sites of the real providers and their sign-ins: every HTTPS request goes there.
@@ -77,7 +80,12 @@ async function serve() {
   providers.load();
   const transport = createTransport(
     client.build,
-    createPush(home, testPush ? testPush.split(",") : [], testApns ? testApns.split(",") : []),
+    createPush(
+      home,
+      testPush ? testPush.split(",") : [],
+      testApns ? testApns.split(",") : [],
+      begins && every ? { begins, every } : undefined,
+    ),
     providers,
   );
 
