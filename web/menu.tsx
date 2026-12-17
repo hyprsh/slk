@@ -340,14 +340,16 @@ export function Menu({
         nativeButton={!railed}
         render={
           railed ? (
-            // Invisible anchor positioned directly beside the native Duo rail's `…` overflow button.
+            // Invisible anchor beside the native Duo rail's `…`: at the foot of its column, or under it in the top band.
             <span
               aria-hidden="true"
               className={cn(
-                "pointer-events-none fixed top-[292px] size-0 opacity-0",
-                railSide === "left"
-                  ? "left-[calc(env(safe-area-inset-left)+8px)]"
-                  : "right-[calc(env(safe-area-inset-right)+8px)]",
+                "pointer-events-none fixed size-0 opacity-0",
+                railSide === "top"
+                  ? "top-[68px] left-[77px]"
+                  : railSide === "left"
+                    ? "bottom-[44px] left-[calc(env(safe-area-inset-left)+8px)]"
+                    : "right-[calc(env(safe-area-inset-right)+8px)] bottom-[44px]",
               )}
             />
           ) : (
@@ -358,8 +360,8 @@ export function Menu({
         }
       />
       <DropdownMenuContent
-        align={railed && railSide === "left" ? "start" : "end"}
-        side="bottom"
+        align={railed && railSide !== "right" ? "start" : "end"}
+        side={railed && railSide !== "top" ? "top" : "bottom"}
         sideOffset={7}
         aria-label="Actions"
         className={cn(popup, "min-w-[244px]")}

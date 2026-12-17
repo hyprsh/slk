@@ -25,7 +25,8 @@ final class DuoDrill: XCTestCase {
     rail("Actions").tap()
     XCTAssertTrue(named("Rename thread").waitForExistence(timeout: 3), "… overflow from the rail")
     record("r1-rail-menu")
-    named("Settings").tap()
+    // The menu's, which is after the gear of the threads' pane.
+    app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Settings'")).allElementsBoundByIndex.last?.tap()
     XCTAssertTrue(app.webViews.firstMatch.staticTexts["Providers"].waitForExistence(timeout: 5), "Settings")
     XCTAssertTrue(rail("Back").waitForExistence(timeout: 3), "Back in rail on Settings")
     record("r2-settings")
@@ -200,6 +201,14 @@ final class DuoDrill: XCTestCase {
     railWorks()
     XCUIDevice.shared.orientation = .landscapeLeft
     record("3-open-upright")
+    let uprightRail = ["Threads", "Review changes", "New thread", "Actions"].map(rail)
+    XCTAssertTrue(uprightRail.allSatisfy(\.exists), "the rail in the clock's band")
+    XCTAssertTrue(uprightRail.allSatisfy { $0.frame.maxY < 82 && $0.frame.maxX < 300 }, "the rail left of the clock")
+    let beforeTurn = tapsLand("3")
+    rail("Threads").tap()
+    record("3-threads")
+    rail("Back").tap()
+    sleep(1)
     XCUIDevice.shared.orientation = .portrait
     record("4-open-wide-again")
     let afterTurn = tapsLand("4")
@@ -223,6 +232,7 @@ final class DuoDrill: XCTestCase {
     record("8-upright-keyboard-down")
     let afterUpright = tapsLand("8")
 
+    XCTAssertTrue(beforeTurn, "taps upright")
     XCTAssertTrue(afterTurn, "taps after turning")
     XCTAssertTrue(afterKeyboard, "taps after the keyboard")
     XCTAssertTrue(afterUpright, "taps after the keyboard upright")

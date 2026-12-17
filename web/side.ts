@@ -29,7 +29,8 @@ type App = {
   slkAppState?: { rail?: Side; keyboard?: boolean; typeScale?: number };
   slkApp?: Record<string, unknown>;
 };
-type Side = "left" | "right" | null;
+/** Where the app's native rail is: in the Duo's status column, or in the band of the clock when it is held upright. */
+type Side = "left" | "right" | "top" | null;
 export const app = window as Window & App;
 if (app.slkAppState?.rail) root.dataset.rail = app.slkAppState.rail;
 if (app.slkAppState?.keyboard) root.dataset.kbd = "";
@@ -54,10 +55,8 @@ function measure(): Layout {
 }
 
 export const layout = createStore(measure());
-/** Which side the native iOS Duo rail sits on, or null when absent. */
-export const railSideStore = createStore<Side>(
-  root.dataset.rail === "left" || root.dataset.rail === "right" ? root.dataset.rail : null,
-);
+/** Where the native iOS Duo rail sits, or null when absent. */
+export const railSideStore = createStore<Side>(app.slkAppState?.rail ?? null);
 /** Whether the thread list is shown where it is a pane: Threads and the logo hide it and show it again. */
 export const pane = createStore(true);
 /**
@@ -102,7 +101,7 @@ function update() {
   layout.set(next);
 }
 /**
- * The side of the app's native rail, in the status column of the Duo (#69, #73), or none: the page hides its own
+ * Where the app's native rail is (#57, #69, #73), or none: the page hides its own
  * header buttons beside it (the `rail` variant of web/styles.css), and the frame stays the phone's.
  */
 function railSide(side: Side) {

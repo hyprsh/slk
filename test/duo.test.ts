@@ -2,7 +2,7 @@
 // against the built host:
 // - Wide open Duo (951×669): 2-pane split (Hub on left with top controls, Thread on right), trailing Changes split
 //   pane auto-collapsing Hub, anchored menus clear of the fold, no centered modal sheets.
-// - Upright open Duo (669×869 / 669×951): single focused column with horizontal bar (no cramped sidebar), staying
+// - Upright open Duo (669×869 / 669×951): single focused column, the app's rail in the clock's band (#57), staying
 //   in mobile frame even when the keyboard shrinks viewport height to 435 px (#62).
 // - Native vertical rail bridge (web/rail.ts): Back/Sidebar + Changes/New/Actions capsule, zero competing horizontal
 //   header buttons, non-duplicated `…` overflow menu, keyboard state bridged cleanly.
@@ -293,6 +293,9 @@ test("native iOS Duo rail: hides competing header buttons, omits duplicated over
   ]);
   const anchored = await box(actions);
   expect(anchored.x + anchored.width).toBeLessThanOrEqual(duoOpen.width - 84);
+  // Beside the capsule, whose foot is the composer's: 44 px above the window's.
+  expect(anchored.y + anchored.height).toBeGreaterThan(duoOpen.height - 60);
+  expect(anchored.y + anchored.height).toBeLessThanOrEqual(duoOpen.height - 44);
   await ask("more");
   await actions.waitFor({ state: "detached" });
 
@@ -313,9 +316,44 @@ test("native iOS Duo rail: hides competing header buttons, omits duplicated over
   await page.getByRole("heading", { name: "Start a thread" }).waitFor();
   expect(path(page)).toBe(`/project/${atlas.id}/new`);
 
-  // When the app removes the rail (upright pose, no inset), horizontal header controls return cleanly.
+  // When the app removes the rail (no inset for it), horizontal header controls return cleanly.
   await page.evaluate("window.slkApp.railSide(null)");
   await logo(page).waitFor();
+}, 20_000);
+
+test("upright open Duo: the app's rail is in the clock's band, the header under it has the title alone, and `…` opens under the band", async () => {
+  await using engine = await start();
+  const { atlas, read } = await world(engine);
+  const upright = { width: duoOpen.height, height: duoOpen.width };
+  const { page } = await open(engine, `/thread/${read.id}`, upright, { top: 82, bottom: 34 }, async (page) => {
+    await page.addInitScript(`
+      (window.slkAppState ??= {}).rail = "top";
+      window.webkit = { messageHandlers: { slk: { postMessage() {} } } };
+    `);
+  });
+  const ask = (action: string) => page.evaluate(`window.slkApp.railAction(${JSON.stringify(action)})`);
+  await page.waitForFunction("window.slkApp?.railAction");
+  expect(await logo(page).isVisible()).toBe(false);
+  expect(await more(page).isVisible()).toBe(false);
+  expect((await box(header(page))).y).toBe(82);
+  expect(await pane(page).count()).toBe(0);
+
+  await ask("more");
+  const actions = menu(page, "Actions");
+  await actions.waitFor();
+  expect(await actions.getByRole("menuitem", { name: "New thread" }).count()).toBe(0);
+  const anchored = await box(actions);
+  expect(anchored.y).toBeGreaterThanOrEqual(74);
+  expect(anchored.y).toBeLessThan(100);
+  expect(anchored.x).toBeGreaterThanOrEqual(0);
+  // Left of the middle, under the rail.
+  expect(anchored.x).toBeLessThan(upright.width / 2);
+  await ask("more");
+  await actions.waitFor({ state: "detached" });
+
+  await ask("new");
+  await page.getByRole("heading", { name: "Start a thread" }).waitFor();
+  expect(path(page)).toBe(`/project/${atlas.id}/new`);
 }, 20_000);
 
 test("unfolding from closed Duo hands off modal Hub and collapses Hub when Changes is open", async () => {

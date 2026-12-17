@@ -1,8 +1,9 @@
 // The iOS app: slk's page from the host in a WKWebView that covers the whole window, so
 // that the page keeps what matters inside the safe areas itself. Where iOS gives a side inset of 76 pt or more, the
 // Duo's status column, the app draws its native vertical rail ordered per Apple's Designing for iPhone Duo HIG:
-// primary navigation at top (Back or Threads sidebar toggle), vertical gap, then the prioritized action capsule
-// (Review changes, New thread, and `…` overflow), hiding cleanly while the on-screen keyboard is up (#62, #73).
+// primary navigation under the clock (Back or Threads sidebar toggle), and at the foot, by the thumb, the prioritized
+// action capsule (Review changes, New thread, and `…` overflow), hiding cleanly while the on-screen keyboard is up
+// (#62, #73, #85). Where the inset is at the top instead, the Duo held upright, the same rail lies left of the clock (#57).
 // Links that leave the host open over the page (#82). Notifications are APNs (docs/architecture.md).
 import Network
 import SafariServices
@@ -19,13 +20,14 @@ struct SlkApp: App {
     WindowGroup {
       GeometryReader { geometry in
         let insets = geometry.safeAreaInsets
-        let side: Shell.Side? = insets.trailing >= 76 ? .right : insets.leading >= 76 ? .left : nil
+        let side: Shell.Side? =
+          insets.trailing >= 76 ? .right : insets.leading >= 76 ? .left : insets.top >= 76 ? .top : nil
         // The reader keeps the safe areas, to measure them; what it holds covers the whole window, the rail in the inset.
-        ZStack(alignment: side == .left ? .topLeading : .topTrailing) {
+        ZStack(alignment: side == .right ? .topTrailing : .topLeading) {
           Page(shell: shell)
           if let why = shell.unreachable { Unreachable(shell: shell, why: why) }
           if let side {
-            Rail(shell: shell, side: side, width: side == .right ? insets.trailing : insets.leading)
+            Rail(shell: shell, side: side, insets: insets)
           }
         }
         .ignoresSafeArea()
@@ -39,7 +41,7 @@ struct SlkApp: App {
 @MainActor @Observable
 final class Shell {
   static let shared = Shell()
-  enum Side: String { case left, right }
+  enum Side: String { case left, right, top }
   static let host = URL(string: Bundle.main.object(forInfoDictionaryKey: "SLKHost") as! String)!
   /// `-SLKLink <link>` at launch (the simulator, Xcode) opens the sign-in link instead of the host.
   static let start = UserDefaults.standard.string(forKey: "SLKLink").flatMap(URL.init(string:)) ?? host
@@ -244,55 +246,80 @@ struct Page: UIViewRepresentable {
 }
 
 /**
- * The vertical rail in the Duo's status column (Apple Designing for iPhone Duo HIG):
- * Group 1 (top navigation circle): Back on pushed views, Sidebar toggle on open wide Duo, or Back-to-Threads on closed Duo.
- * Vertical gap (18 pt), then Group 2 (unified Liquid Glass capsule): Review changes, New thread, and `…` overflow.
- * Hides smoothly while the on-screen keyboard is visible (#62).
+ * The rail in the Duo's status column (Apple Designing for iPhone Duo HIG), or beside the clock when it is upright:
+ * Group 1 (navigation circle, under the clock): Back on pushed views, Sidebar toggle on open wide Duo, or Back-to-Threads.
+ * Group 2 (unified Liquid Glass capsule, at the foot as the composer, by the thumb): Review changes, New thread, and
+ * `…` overflow. The column hides smoothly while the on-screen keyboard is visible (#62).
  */
 struct Rail: View {
   let shell: Shell
   let side: Shell.Side
-  let width: CGFloat
+  let insets: EdgeInsets
+
+  private var hidden: Bool { shell.keyboard && side != .top }
 
   private var inboxDot: Color? {
     shell.needsYou > 0 ? .wait : shell.unread > 0 ? .news : nil
   }
 
   var body: some View {
-    VStack(spacing: 18) {
-      if shell.sub {
-        circleControl("chevron.backward", "Back") { shell.ask("back") }
-      } else if shell.panes {
-        circleControl("sidebar.left", "Threads", dot: shell.hubOpen ? nil : inboxDot) { shell.ask("menu") }
-      } else {
-        circleControl("chevron.backward", "Threads", dot: inboxDot) { shell.ask("menu") }
-      }
-
-      if !shell.sub {
-        VStack(spacing: 2) {
-          if shell.hasThread {
-            capsuleControl(
-              "doc.badge.plus", "Review changes",
-              dot: shell.hasDiffs && !shell.changesOpen ? .pass : nil,
-              active: shell.changesOpen
-            ) { shell.ask("changes") }
+    Group {
+      if side == .top {
+        // Centered on the clock.
+        HStack(spacing: 12) {
+          navigation
+          if !shell.sub {
+            HStack(spacing: 2) { actions }
+              .padding(.horizontal, 4)
+              .frame(height: 49)
+              .glassEffect(.regular.interactive(), in: .capsule)
           }
-          capsuleControl("square.and.pencil", "New thread") { shell.ask("new") }
-          capsuleControl("ellipsis", "Actions", active: shell.moreOpen) { shell.ask("more") }
         }
-        .padding(.vertical, 4)
-        .frame(width: 49)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .padding(.leading, 16)
+        .padding(.top, 48.2 - 24.5)
+      } else {
+        VStack(spacing: 0) {
+          navigation
+          Spacer()
+          if !shell.sub {
+            VStack(spacing: 2) { actions }
+              .padding(.vertical, 4)
+              .frame(width: 49)
+              .glassEffect(.regular.interactive(), in: .capsule)
+          }
+        }
+        .padding(side == .right ? .trailing : .leading, 48.2 - 24.5)
+        .padding(.top, 173.3)
+        .padding(.bottom, insets.bottom + 10)
+        .frame(width: side == .right ? insets.trailing : insets.leading, alignment: side == .right ? .trailing : .leading)
       }
     }
-    .opacity(shell.keyboard ? 0 : 1)
-    .allowsHitTesting(!shell.keyboard)
-    .accessibilityHidden(shell.keyboard)
-    .animation(.easeOut(duration: 0.16), value: shell.keyboard)
-    .padding(side == .right ? .trailing : .leading, 48.2 - 24.5)
-    .padding(.top, 173.3)
-    .frame(width: width, alignment: side == .right ? .trailing : .leading)
-    .frame(maxHeight: .infinity, alignment: .top)
+    .opacity(hidden ? 0 : 1)
+    .allowsHitTesting(!hidden)
+    .accessibilityHidden(hidden)
+    .animation(.easeOut(duration: 0.16), value: hidden)
+  }
+
+  @ViewBuilder private var navigation: some View {
+    if shell.sub {
+      circleControl("chevron.backward", "Back") { shell.ask("back") }
+    } else if shell.panes {
+      circleControl("sidebar.left", "Threads", dot: shell.hubOpen ? nil : inboxDot) { shell.ask("menu") }
+    } else {
+      circleControl("chevron.backward", "Threads", dot: inboxDot) { shell.ask("menu") }
+    }
+  }
+
+  @ViewBuilder private var actions: some View {
+    if shell.hasThread {
+      capsuleControl(
+        "doc.badge.plus", "Review changes",
+        dot: shell.hasDiffs && !shell.changesOpen ? .pass : nil,
+        active: shell.changesOpen
+      ) { shell.ask("changes") }
+    }
+    capsuleControl("square.and.pencil", "New thread") { shell.ask("new") }
+    capsuleControl("ellipsis", "Actions", active: shell.moreOpen) { shell.ask("more") }
   }
 
   private func circleControl(_ symbol: String, _ label: String, dot: Color? = nil, run: @escaping () -> Void) -> some View {
