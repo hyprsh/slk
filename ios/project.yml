@@ -49,6 +49,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSSupportsLiveActivities: true
+        # The host wakes the app to end the Live Activity of a thread that is done (host/live.ts).
+        UIBackgroundModes: [remote-notification]
         NSCameraUsageDescription: Take a photo to attach to a prompt.
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:

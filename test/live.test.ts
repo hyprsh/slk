@@ -231,3 +231,48 @@ test("a second device's token does not take an update from the first", async () 
     (last) => last.every((one) => one === "update Running sleep 4"),
   );
 }, 20_000);
+
+test("a thread that ends wakes the app where its activity gave no token, which asks what still works", async () => {
+  await using host = await liveHost();
+  const { give, service } = host;
+  const [phone, device] = [deviceToken(), deviceToken()];
+  await host.sync.subscribeApns({ token: device, environment: "production" });
+  await give(phone);
+  const working = async (cookie = host.cookie) => fetch(`${host.url}/api/live`, { headers: { cookie } });
+  const wakes = () => service.received.filter(({ pushType }) => pushType === "background");
+  expect((await working("")).status).toBe(401);
+  const project = await host.project("Ridgeline");
+  await host.sync.updateProject(project.id, { allowAll: true });
+  const thread = await host.thread(project);
+  // On screen on the Mac when it ends: no notification would wake the app.
+  const ends = async (token?: string) => {
+    host.provider.script(runs("sleep 2"), { chunks: ["Done."] });
+    const before = host.told(phone).length;
+    await host.sync.send(thread.id, "Walk");
+    await until(
+      () => host.told(phone),
+      (list) => list.length > before,
+    );
+    if (token) await give(token, thread.id);
+    expect(await (await working()).json()).toEqual([thread.id]);
+    host.sync.present(thread.id, true);
+    await host.row(thread, (row) => row.state === "idle");
+    host.sync.present(thread.id, false);
+    expect(await (await working()).json()).toEqual([]);
+  };
+  await ends();
+  await until(wakes, (list) => list.length === 1);
+  // Not kept for a device APNs cannot reach, where it would take the place of a notification.
+  expect(wakes()[0]).toMatchObject({ device, priority: "5", expiration: "0" });
+  expect(wakes()[0]!.payload).toEqual({ aps: { "content-available": 1 } } as never);
+  // One whose token the host has is ended by it.
+  const activity = deviceToken();
+  await ends(activity);
+  await until(
+    () => host.told(activity),
+    (list) => list.at(-1) === "end Finished",
+  );
+  await Bun.sleep(200);
+  expect(wakes()).toHaveLength(1);
+  expect(service.refused).toEqual([]);
+}, 20_000);

@@ -19,7 +19,8 @@ export type Uploaded = { id: string };
  *
  * `POST /api/live` is how the app gives a token of ActivityKit's, which it also gets in the background: `token` in hex
  * and `environment` as of `ApnsDevice`, and `thread` when it is of that thread's Live Activity, not the one that starts
- * them. Answered alike.
+ * them. Answered alike. `GET /api/live` has the ids of the threads that work or wait, as a JSON array: the app ends the
+ * activities of the others.
  *
  * The other files of `/api/` are pictures, answered with `nosniff` and a sandbox, or 404 with the reason as text:
  * - `GET /api/attachment?thread=<id>&entry=<id>&image=<n>`: the `n`th picture, from 0, a prompt was sent with.

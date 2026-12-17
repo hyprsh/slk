@@ -27,6 +27,7 @@ export type ApnsReceived = {
       badge: number;
       sound?: string;
       "thread-id"?: string;
+      "content-available"?: 1;
       category?: string;
     };
     thread?: string;
