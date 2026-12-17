@@ -22,6 +22,13 @@ Prefer the simplest solution that works.
 - **Conventional Commits**: Follow Conventional Commits; mark breaking changes with `!` or a `BREAKING CHANGE:` footer.
 - **Authorship**: Never add AI co-author trailers, footers, session links, or "Generated with" lines to commits, PRs, issues, comments, or release notes.
 
+## Git Workflow
+
+- **Small changes**: Commit directly to `main` (linear history, no PR) after `./node_modules/.bin/bun run verify` passes locally. Never push broken or WIP commits to `main`.
+- **Multi-commit or exploratory work**: Use a short-lived local branch, then rebase and fast-forward onto `main` and delete the branch.
+- **CI, runner, or iOS-workflow changes** (or anything not verifiable locally): Push a branch, open a PR, and squash-merge once green.
+- **Parallel work**: Use `git worktree` per branch instead of sharing one working tree.
+
 ## slk
 
 - Use the pinned Bun only: `./node_modules/.bin/bun`. There is no system Bun.
