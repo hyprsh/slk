@@ -96,11 +96,11 @@ KB and MB are decimal (`bytes / 1000`, `bytes / 1e6`). Measured on Apple M5 Pro 
 
 | Metric | Budget | Current |
 | --- | --- | --- |
-| Cold start, exec to listening | < 20 ms | ~13.5 ms (19–21 ms with 3 leftover commands) |
+| Cold start, exec to listening | < 20 ms | ~13.0 ms (19.6 ms with 3 leftover commands; 20–21 ms on a busier Mac) |
 | Idle memory, no threads | < 40 MB | ~37.6 MB |
-| Extra idle thread | < 3 MB | ~0.9 MB |
+| Extra idle thread | < 3 MB | ~1.4 MB |
 | Release binary | < 80 MB | ~78.6 MB (HTTP/2 for APNs: ~1.4 MB left) |
-| Engine overhead to first token | < 5 ms | ~0.5 ms (with wire) |
+| Engine overhead to first token | < 5 ms | ~0.7 ms (with wire) |
 | Engine overhead per streamed chunk (p95) | < 2 ms | ~0.5 ms (with wire) |
 | Chunk on wire after commit (p95, 8 threads × 2 clients) | < 5 ms | ~1.1 ms |
 | Event-loop delay, 8 threads streaming (p99) | < 3 ms | ~0.9 ms (13–14 ms spike on 4 MB image commit) |
@@ -108,8 +108,8 @@ KB and MB are decimal (`bytes / 1000`, `bytes / 1e6`). Measured on Apple M5 Pro 
 | System prompt + tools (+ bounded skill list) | < 2,000 tokens | ~1,320 tokens (~1,978 with 200 skills) |
 | First-paint JS (brotli) | < 100 KB | ~94.2 KB |
 | Warm open to cached transcript (100 entries) | < 300 ms | ~105–120 ms |
-| Composer keystroke main-thread work (p95, 5k chars) | < 8 ms | ~3.0–4.0 ms |
-| Navigation filter keystroke (p95, 200 threads) | < 8 ms | ~4.2–5.7 ms |
+| Composer keystroke main-thread work (p95, 5k chars) | < 8 ms | ~4.7 ms |
+| Navigation filter keystroke (p95, 200 threads) | < 8 ms | ~4.1–6.9 ms (the logo menu's first key 12 ms, #92) |
 | Logo menu / switcher / palette open | 1 frame | 1st frame after key |
 | Longest frame while reply or command streams | < 32 ms | 16.8 ms (once streaming begins) |
-| Transcript current after returning to app | < 500 ms | ~37 ms |
+| Transcript current after returning to app | < 500 ms | ~41 ms |
