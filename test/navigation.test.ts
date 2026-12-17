@@ -201,7 +201,10 @@ test("a thread's actions mark it read or unread, rename, pin and archive it; the
   const actions = (title: string) => list.getByRole("button", { name: `Actions for ${title}` });
   const choose = async (title: string, action: string) => {
     await actions(title).click();
-    await page.getByRole("menuitem", { name: action }).click();
+    const item = page.getByRole("menuitem", { name: action });
+    await item.click();
+    // A closed menu stays in the page for a frame or more, and the next one has the same items.
+    await item.waitFor({ state: "detached" });
   };
 
   await choose("Trail map interactions", "Mark as read");
