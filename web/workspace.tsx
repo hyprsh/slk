@@ -175,7 +175,8 @@ function Actions({
 
 /**
  * A thread row in the desktop Hub: title, activity time, project + last line or --caution reason, plus hover `…`
- * and right-click context actions.
+ * and right-click context actions. In a section with `data-short`, the design's Recent, it has no second line: by a
+ * style, which the first key of a search takes away without a change to any row.
  */
 const Row = memo(function Row({
   sync,
@@ -183,7 +184,6 @@ const Row = memo(function Row({
   project,
   current,
   dots,
-  short,
   now,
   failed,
 }: {
@@ -193,8 +193,6 @@ const Row = memo(function Row({
   project: string | undefined;
   current: boolean;
   dots: boolean;
-  /** Without the second line, as the design's Recent. */
-  short: boolean;
   now: number;
   failed: (error: Error) => void;
 }) {
@@ -218,9 +216,7 @@ const Row = memo(function Row({
         data-row=""
         aria-current={current ? "page" : undefined}
         onClick={() => openThread(thread.id)}
-        className={`flex w-full flex-col gap-[2px] rounded-[10px] pr-[12px] text-left outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-focus ${
-          short ? "py-[9px]" : "py-[9.5px]"
-        } ${dots ? "pl-[24px]" : "pl-[11px]"}`}
+        className={`flex w-full flex-col gap-[2px] rounded-[10px] pr-[12px] text-left outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-focus py-[9.5px] in-data-short:py-[9px] ${dots ? "pl-[24px]" : "pl-[11px]"}`}
       >
         <span className="relative flex min-w-0 items-center gap-[7px]">
           {dots && need && (
@@ -243,8 +239,8 @@ const Row = memo(function Row({
             {ago(thread.activity, now)}
           </time>
         </span>
-        {!short && (project || line) && (
-          <span className="block min-w-0 truncate text-[12.5px] leading-[1.45] font-[405] tracking-[-0.008em] text-mut">
+        {(project || line) && (
+          <span className="block in-data-short:hidden min-w-0 truncate text-[12.5px] leading-[1.45] font-[405] tracking-[-0.008em] text-mut">
             {project !== undefined && (
               <>
                 <span className="font-[425]">{project}</span>
@@ -334,7 +330,8 @@ function Threads({
     trimmed ? listed.filter((thread) => finds(thread, names.get(thread.project) ?? "", trimmed)) : listed,
   );
   const rows = listed.filter((thread) => found.has(thread));
-  const grouped = groups !== undefined && filter === "All" && trimmed === "";
+  // Also while searching: without the groups the first key would put every row into the page anew.
+  const grouped = groups !== undefined && filter === "All";
   const sections: (Group | { name: undefined; rows: Thread[] })[] = grouped
     ? groups
     : [{ name: undefined, rows: listed }];
@@ -537,6 +534,7 @@ function Threads({
                 key={section.name ?? ""}
                 hidden={!section.rows.some((thread) => found.has(thread))}
                 aria-label={section.name}
+                data-short={section.name === "Recent" && trimmed === "" ? "" : undefined}
                 className={cn(
                   grouped &&
                     "[&+&]:before:mx-[10px] [&+&]:before:mt-[8px] [&+&]:before:mb-[10px] [&+&]:before:block [&+&]:before:h-px [&+&]:before:bg-line [&+&]:before:content-['']",
@@ -551,7 +549,9 @@ function Threads({
                     )}
                     {section.name}
                     {section.name !== "Recent" && (
-                      <span className="text-[11px] font-[440] text-hint tabular-nums">{section.rows.length}</span>
+                      <span className="text-[11px] font-[440] text-hint tabular-nums">
+                        {section.rows.filter((thread) => found.has(thread)).length}
+                      </span>
                     )}
                   </div>
                 )}
@@ -567,7 +567,6 @@ function Threads({
                       project={project ? undefined : (names.get(thread.project) ?? "")}
                       current={thread.id === current}
                       dots={!grouped}
-                      short={section.name === "Recent"}
                       now={now}
                       failed={failed}
                     />
