@@ -332,7 +332,7 @@ function Command({ icon, name, end, chosen }: { icon: ReactNode; name: string; e
 
 /**
  * The palette (⌘K): the commands that exist now, then the threads that are not archived, both found by what is typed.
- * Keyboard shortcuts and Thread history are `v0.2`.
+ * Keyboard shortcuts and Thread history are `v0.4`.
  */
 export function Palette({
   sync,

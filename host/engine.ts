@@ -1038,7 +1038,7 @@ async function endLeftCommands(home: string) {
  * **A command ends with everything it started.** pi-durable kills a command's process group when the command's time
  * is up and when its thread is stopped, and lets go of the group when the shell has ended. What the shell left in
  * the background would then run on, out of anyone's reach, also after the host is closed: there are no background
- * processes until `v0.2`. So the group is killed when the command has ended, however it ended. What has left
+ * processes until `v0.5`. So the group is killed when the command has ended, however it ended. What has left
  * the group, as a daemon does, is not reached. A group that runs is noted in the data folder until then, so that the
  * next start ends it when this host is killed first (`endLeftCommands`).
  */

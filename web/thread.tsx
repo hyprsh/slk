@@ -247,7 +247,7 @@ const Heading = memo(function Heading({
 /**
  * The line of a reply that was stopped, as the design's "Streaming" has it once it is stopped: "Stopped", how long the
  * reply ran, and on the thread's last reply, while nothing runs, Resume. Not over the reply but under it, where it
- * stopped: the design's line over a reply is the one that tells of its steps while it works (`v0.2`).
+ * stopped: the design's line over a reply is the one that tells of its steps while it works (`v0.3`).
  */
 function Stopped({ took: ms, resume }: { took: number | undefined; resume: (() => Promise<unknown>) | undefined }) {
   const [problem, setProblem] = useState("");
