@@ -276,6 +276,43 @@ test("Settings in the dark appearance, by the keyboard alone", async () => {
   );
 });
 
+test("Settings keep one appearance for good, or give the page back to the system's", async () => {
+  await using setup = await setUp({ colorScheme: "dark" });
+  const { page } = setup;
+  const dark = (expected: boolean) =>
+    page.waitForFunction(`document.documentElement.classList.contains("dark") === ${expected}`);
+  await open(page);
+  const choice = settings(page).getByRole("region", { name: "Appearance" }).getByLabel("Theme");
+  expect(await choice.locator("option").allInnerTexts()).toEqual(["System", "Light", "Dark"]);
+  expect(await choice.inputValue()).toBe("system");
+  await dark(true);
+
+  await choice.selectOption("Light");
+  await dark(false);
+  await page.reload();
+  await choice.waitFor();
+  expect(await choice.inputValue()).toBe("light");
+  await dark(false);
+
+  // The menu's switch is the same choice.
+  await page.getByRole("button", { name: "Actions" }).click();
+  await page.getByRole("menuitem", { name: "Dark appearance" }).click();
+  expect(await choice.inputValue()).toBe("dark");
+
+  // The system's again: at once, as it changes, and after a reload.
+  await page.emulateMedia({ colorScheme: "light" });
+  await dark(true);
+  await choice.selectOption("System");
+  await dark(false);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await dark(true);
+  await page.reload();
+  await choice.waitFor();
+  expect(await choice.inputValue()).toBe("system");
+  await page.emulateMedia({ colorScheme: "light" });
+  await dark(false);
+});
+
 test("About says which TestFlight build the iOS app is and when it expires, from its number in the user agent, and only there", async () => {
   await using setup = await setUp();
   const about = (page: Page) => settings(page).getByRole("region", { name: "About" });

@@ -31,7 +31,7 @@ Update an entry in place in the change that alters its behavior. Issue numbers a
 One focused conversation column with no permanent sidebar.
 
 - **Header:** the slk logo with two counts beside it (orange: threads that need you; blue: unread). The project and thread title are centred. On the right, a quiet Changes button (with a live green dot when the thread has diffs) and `…`.
-- **Appearance:** light and dark. Follows the system until switched; the choice is kept per device, with no flash of the wrong theme on load.
+- **Appearance:** light and dark. Follows the system unless Settings → Appearance keeps one; switching from `…` or the palette keeps that one too. The choice is kept per device, with no flash of the wrong theme on load.
 - **Empty state:** with no project, "Where should we start?" and one button, "Add your first project".
 - **Sign-in:** the link slk prints signs the browser in, including when pasted into an already-open tab. Without it, a screen takes the pasted token and says when it is wrong.
 - **Connection:** while the host cannot be reached (after 0.5 s), a quiet "Reconnecting…" shows in the composer's row of tools, or at the foot of the window where there is no composer. What was on screen stays.
@@ -287,10 +287,11 @@ Edge cases: Web Push requires HTTPS. Rejected subscriptions (404/410) and app de
 
 `v0.1` · #21
 
-Page at `/settings` in the main column (anchors `#providers`, `#models`, `#notifications`, `#about`), full width on phone.
+Page at `/settings` in the main column (anchors `#providers`, `#models`, `#appearance`, `#notifications`, `#about`), full width on phone.
 
 - **Providers:** Anthropic, OpenAI, OpenAI Codex, OpenRouter, Google Gemini, Google AI Ultra (using the user's own Google OAuth client, see [README.md](../../README.md)), and xAI. Supports verified API keys and provider sign-in flows (resumable across devices). Credentials live in `~/.slk/auth.json`, falling back to environment keys.
 - **Models:** default model/effort for new threads, title model, and searchable toggle list of models exposed in the composer. Changes apply immediately to all clients; existing threads keep their model.
+- **Appearance:** System (the default), Light or Dark, per device. The iOS app's own parts (status bar, rail, "Can't reach slk") take it too, also at the next launch.
 - **Notifications & About:** per-device push toggle, version, and data folder. In the iOS app, About also has the number of its TestFlight build and in how many days it expires.
 
 ## Host

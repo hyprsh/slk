@@ -253,6 +253,7 @@ test("native iOS Duo rail: hides competing header buttons, omits duplicated over
       needsYou: number;
       unread: number;
     };
+    appearance: string;
   };
   const { page } = await open(engine, `/thread/${read.id}`, duoOpen, { right: 84, bottom: 34 }, async (page) => {
     await page.addInitScript(`
@@ -310,6 +311,12 @@ test("native iOS Duo rail: hides competing header buttons, omits duplicated over
   await pane(page).waitFor();
   await changesPane(page).waitFor({ state: "detached" });
   await until(said, (message) => message?.rail.changesOpen === false && message.rail.hubOpen === true);
+
+  // The app's own parts take the appearance that was chosen: the system's, until there is one.
+  expect((await said())!.appearance).toBe("system");
+  await ask("more");
+  await actions.getByRole("menuitem", { name: "Dark appearance" }).click();
+  await until(said, (message) => message?.appearance === "dark");
 
   // New thread from the rail starts a thread in the active project.
   await ask("new");

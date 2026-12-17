@@ -84,6 +84,50 @@ final class DuoDrill: XCTestCase {
     XCTAssertTrue(app.staticTexts["Can't reach slk"].waitForExistence(timeout: 15), "still unreachable after Retry")
   }
 
+  /**
+   * The app's own parts take the appearance chosen in the page, also at the next launch, and give it back to iOS. A
+   * simulator that was just made or erased ignores a change of its appearance until it is restarted.
+   */
+  func testAppearance() throws {
+    let link = try XCTUnwrap(ProcessInfo.processInfo.environment["SLK_LINK"], "TEST_RUNNER_SLK_LINK")
+    XCUIDevice.shared.appearance = .light
+    XCUIDevice.shared.hinge?.angle = 180
+    XCUIDevice.shared.orientation = .portrait
+    /** Launches the app and chooses a theme in Settings, whatever an earlier run left there. */
+    func choose(_ theme: String) {
+      launch(link)
+      XCTAssertTrue(named("Actions").waitForExistence(timeout: 20))
+      named("Actions").tap()
+      let menu = NSPredicate(format: "label IN {'Light appearance', 'Dark appearance'}")
+      XCTAssertTrue(app.descendants(matching: .any).matching(menu).firstMatch.waitForExistence(timeout: 5), "`…`")
+      // The menu's, which is after the gear of the threads' pane.
+      app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Settings'")).allElementsBoundByIndex.last?.tap()
+      let select = app.webViews.firstMatch.descendants(matching: .any)
+        .matching(NSPredicate(format: "label BEGINSWITH 'Theme' AND value != ''")).firstMatch
+      XCTAssertTrue(select.waitForExistence(timeout: 5), "Theme")
+      select.tap()
+      XCTAssertTrue(app.buttons[theme].waitForExistence(timeout: 5), theme)
+      app.buttons[theme].tap()
+    }
+    choose("Dark")
+    record("a1-dark")
+    app.terminate()
+    launch("https://127.0.0.1:1/")
+    XCTAssertTrue(app.staticTexts["Can't reach slk"].waitForExistence(timeout: 15))
+    record("a2-dark-unreachable")
+    app.terminate()
+    choose("System")
+    record("a3-system-light")
+    named("Back").tap()
+    XCUIDevice.shared.appearance = .dark
+    record("a4-system-dark")
+    // The page has heard of it: it offers the other one.
+    named("Actions").tap()
+    XCTAssertTrue(named("Light appearance").waitForExistence(timeout: 5), "the page follows iOS again")
+    XCUIDevice.shared.appearance = .light
+    XCTAssertTrue(named("Dark appearance").waitForExistence(timeout: 5), "and back")
+  }
+
   /** An iPhone without a hinge: upright, turned and back, the keyboard both ways, and taps after each. */
   func testPhone() throws {
     if XCUIDevice.shared.hinge != nil { throw XCTSkip("the Duo has its own drill") }

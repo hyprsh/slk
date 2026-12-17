@@ -3,6 +3,7 @@
 // (Review changes, New thread, and `…` overflow). Loaded only where the app's message handler is present.
 import { inbox } from "../host/inbox.ts";
 import { leave } from "./address.ts";
+import { appearance, type Choice } from "./appearance.ts";
 import { hide, newThread, show, surface } from "./navigate.ts";
 import { app, layout, pane, panel, railContext, setPane, setPanel } from "./side.ts";
 import type { Sync } from "./sync.ts";
@@ -20,7 +21,11 @@ export type RailState = {
   unread: number;
 };
 
-export function startRail(sync: Sync, handler: { postMessage(message: { rail: RailState }): void }) {
+/** Tells the app what the rail shows, and the chosen appearance, which the app's own parts take too. */
+export function startRail(
+  sync: Sync,
+  handler: { postMessage(message: { rail: RailState; appearance: Choice }): void },
+) {
   let said = "";
   const say = () => {
     const { needsYou, unread } = inbox(sync.threads.get());
@@ -46,10 +51,11 @@ export function startRail(sync: Sync, handler: { postMessage(message: { rail: Ra
       needsYou,
       unread,
     };
-    const text = JSON.stringify(rail);
+    const told = { rail, appearance: appearance.choice() };
+    const text = JSON.stringify(told);
     if (text === said) return;
     said = text;
-    handler.postMessage({ rail });
+    handler.postMessage(told);
   };
   sync.threads.subscribe(say);
   surface.subscribe(say);
@@ -57,6 +63,7 @@ export function startRail(sync: Sync, handler: { postMessage(message: { rail: Ra
   pane.subscribe(say);
   layout.subscribe(say);
   railContext.subscribe(say);
+  appearance.subscribe(say);
   say();
   (app.slkApp ??= {}).railAction = (action: string) => {
     const { panes } = layout.get();

@@ -1,6 +1,6 @@
-// Light or dark: the system's appearance until the user switches, and from then on the choice, which is kept on the
-// device. The class `dark` of the page says which it is. The page's own script (index.html) sets it before the first
-// paint by the same rule, so this file only keeps it right afterwards.
+// Light or dark: the system's appearance, or the one the user chose for good, which is kept on the device until
+// Settings give the page back to the system. The class `dark` of the page says which it is. The page's own script
+// (index.html) sets it before the first paint by the same rule, so this file only keeps it right afterwards.
 import type { Store } from "./sync.ts";
 
 const key = "slk-appearance";
@@ -27,20 +27,30 @@ system.addEventListener("change", apply);
 // It may have changed since the page's script looked.
 apply();
 
-export const appearance: Store<"light" | "dark"> & { toggle(): void } = {
+export type Choice = "system" | "light" | "dark";
+
+export const appearance: Store<"light" | "dark"> & {
+  choice(): Choice;
+  choose(choice: Choice): void;
+  toggle(): void;
+} = {
   get: () => (document.documentElement.classList.contains("dark") ? "dark" : "light"),
   subscribe(listener) {
     listeners.add(listener);
     return () => void listeners.delete(listener);
   },
-  /** Switches to the other appearance, and keeps that choice. */
-  toggle() {
-    chosen = appearance.get() === "dark" ? "light" : "dark";
+  choice: () => (chosen as Choice | null) ?? "system",
+  /** Keeps an appearance, or follows the system's from now on. */
+  choose(choice) {
+    chosen = choice === "system" ? null : choice;
     try {
-      localStorage.setItem(key, chosen);
+      if (chosen) localStorage.setItem(key, chosen);
+      else localStorage.removeItem(key);
     } catch {
       // Not kept: the choice holds for this page.
     }
     apply();
   },
+  /** Switches to the other appearance, and keeps that choice. */
+  toggle: () => appearance.choose(appearance.get() === "dark" ? "light" : "dark"),
 };

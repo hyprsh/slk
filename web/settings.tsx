@@ -1,10 +1,11 @@
 // Settings (docs/design/features.md, Settings): the providers, each connected by a key or a
-// sign-in, the models of new threads and of the titles and the models offered, this device's notifications, and what
-// slk is. Shown as a page of the main column, with sections headed like a thread document. A script of its own, which the
-// menus load when Settings are first shown (web/pages.tsx).
+// sign-in, the models of new threads and of the titles and the models offered, this device's appearance and
+// notifications, and what slk is. Shown as a page of the main column, with sections headed like a thread document. A
+// script of its own, which the menus load when Settings are first shown (web/pages.tsx).
 import { Bell, BellOff, ExternalLink } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
 import type { Effort, Model, ModelChoice, ProviderState, Settings, SignInStep } from "../host/contract.ts";
+import { appearance, type Choice } from "./appearance.ts";
 import { TextButton } from "./controls.tsx";
 import { Field, FormNote, TextField } from "./form.tsx";
 import { type PushState, pushState, turnOff, turnOn } from "./push.ts";
@@ -525,6 +526,30 @@ function Models({ sync, settings }: { sync: Sync; settings: Settings }) {
   );
 }
 
+/** This device's appearance: the system's, or one for good. */
+function Appearance() {
+  const choice = useSyncExternalStore(appearance.subscribe, appearance.choice);
+  return (
+    <Section title="Appearance">
+      <div className={`${card} p-4`}>
+        <label htmlFor="settings-theme" className="block text-[13px] leading-[1.5]">
+          Theme
+        </label>
+        <select
+          id="settings-theme"
+          value={choice}
+          onChange={(event) => appearance.choose(event.target.value as Choice)}
+          className={`${select} mt-[6px]`}
+        >
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </div>
+    </Section>
+  );
+}
+
 /**
  * This device's notifications, on or off, or why there are none here. The host's key is asked for when Settings
  * open: iOS subscribes only straight after the tap, without a request between.
@@ -630,6 +655,7 @@ export default function SettingsBody({ sync }: { sync: Sync }) {
     <div className="flex flex-col gap-6 text-left">
       <Providers sync={sync} settings={settings} />
       <Models sync={sync} settings={settings} />
+      <Appearance />
       <Notifications sync={sync} />
       <About settings={settings} />
     </div>
