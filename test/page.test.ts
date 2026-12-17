@@ -1,7 +1,7 @@
 // The client in the installed Google Chrome, against the host as it is built: the sign-in, the empty state, the
 // project's form, the header, the appearance and the lost connection.
 import { afterAll, afterEach, beforeAll, expect } from "bun:test";
-import { mkdirSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright-core";
 import { desktop, fits, focused, launch, signedIn as link, newPage as page, phone, test } from "./chrome.ts";
@@ -109,18 +109,17 @@ test("the empty state leads to the first project, and the form says what the hos
   expect(await alert.textContent()).toBe("Enter a name and working folder.");
   await name.fill("Ridgeline");
   expect(await alert.count()).toBe(0);
-  await folder.fill(join(engine.folder, "nowhere"));
+  await folder.fill("nowhere");
   await folder.press("Enter");
   await alert.waitFor();
-  expect(await alert.textContent()).toBe("That folder does not exist.");
+  expect(await alert.textContent()).toBe("Start the folder with / or ~/.");
 
   // Cancel goes back, and the form starts empty again.
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Add your first project" }).click();
   expect(await name.inputValue()).toBe("");
   await name.fill("Ridgeline");
-  // A folder of the home folder, which for the host of a test is the folder it runs in.
-  mkdirSync(join(engine.folder, "ridgeline"));
+  // A folder of the home folder, which for the host of a test is the folder it runs in. There is none yet: slk makes it.
   await folder.fill("~/ridgeline");
   await page.getByRole("button", { name: "Create project" }).click();
 

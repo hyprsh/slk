@@ -21,7 +21,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { encoder, type Op, type WireOp } from "@earendil-works/chord/delta";
@@ -1423,6 +1423,20 @@ function typedFolder(folder: string): string {
   return folder === "~" || folder.startsWith("~/") ? `${homedir()}${folder.slice(1)}` : folder;
 }
 
+/** The real path that a folder has, or would have once it is created. */
+function realPlace(folder: string): string {
+  return realFolder(folder) ?? join(realPlace(dirname(folder)), basename(folder));
+}
+
+/** Creates a folder, with those it is in. */
+function createFolder(folder: string) {
+  try {
+    mkdirSync(folder, { recursive: true });
+  } catch (error) {
+    throw new Error(`Couldn’t create the folder: ${(error as Error).message}`, { cause: error });
+  }
+}
+
 /** What a change of a follow-up is refused with when the follow-up is no longer in the queue. */
 const followUpSent = "This follow-up is no longer queued.";
 
@@ -1713,13 +1727,19 @@ export async function openEngine({
   }
   /**
    * The name and the folder a project may get, or the error that says why not. `id` is the project they are for,
-   * which may keep its own. Nothing stands for a name or a folder that stays.
+   * which may keep its own, or empty for a new one, whose folder need not exist yet. Nothing stands for a name or a
+   * folder that stays.
    */
   function checked(id: string, givenName: string | undefined, givenFolder: string | undefined) {
     const name = givenName?.trim();
     if (name === "" || givenFolder?.trim() === "") throw new Error("Enter a name and working folder.");
-    const folder = givenFolder === undefined ? undefined : realFolder(typedFolder(givenFolder.trim()));
-    if (givenFolder !== undefined && folder === undefined) throw new Error("That folder does not exist.");
+    const typed = givenFolder === undefined ? undefined : typedFolder(givenFolder.trim());
+    let folder = typed === undefined ? undefined : realFolder(typed);
+    if (typed !== undefined && folder === undefined) {
+      if (id !== "") throw new Error("That folder does not exist.");
+      if (!isAbsolute(typed)) throw new Error("Start the folder with / or ~/.");
+      folder = realPlace(typed);
+    }
     for (const other of projects.values()) {
       if (other.id === id || other.deleted) continue;
       if (other.name === name) throw new Error("That project name is already in use.");
@@ -1727,7 +1747,7 @@ export async function openEngine({
     for (const other of projects.values()) {
       if (other.id === id || other.deleted) continue;
       // Folders are compared as real paths. The folder of another project may have become a link since it was stored.
-      if ((realFolder(other.folder) ?? other.folder) === folder) {
+      if (realPlace(other.folder) === folder) {
         throw new Error("That folder already belongs to a project.");
       }
     }
@@ -2280,7 +2300,10 @@ export async function openEngine({
 
     createProject: (input) =>
       change(async () => {
-        const { name, folder } = checked("", input.name ?? "", input.folder ?? "");
+        const check = () => checked("", input.name ?? "", input.folder ?? "");
+        createFolder(check().folder!);
+        // Again, now that the folder is there: the disk may take it for another project's, spelled in other letters.
+        const { name, folder } = check();
         const row = new ProjectRow(String(lastProject + 1), name!, folder!, false, [], false);
         lastProject += 1;
         await commit((tx) => storeProject(tx, row));

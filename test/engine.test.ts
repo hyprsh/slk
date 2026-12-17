@@ -225,8 +225,6 @@ test("creates projects, and refuses a name or a folder that is in use, missing o
   await refused(create("", folder), "Enter a name and working folder.");
   await refused(create("  ", join(host.folder, "Two")), "Enter a name and working folder.");
   await refused(create("Two", ""), "Enter a name and working folder.");
-  await refused(create("Two", join(host.folder, "nowhere")), "That folder does not exist.");
-  await refused(create("Two", join(host.home, "token")), "That folder does not exist.");
   expect(host.projects()).toEqual([one]);
 
   // A folder inside another project's folder is another folder.
@@ -237,8 +235,47 @@ test("creates projects, and refuses a name or a folder that is in use, missing o
 
   // A folder may be typed from the home folder, which for the host of a test is the folder it runs in.
   await refused(create("Two", "~/One"), "That folder already belongs to a project.");
-  await refused(create("Two", "~nobody/Two"), "That folder does not exist.");
+  await refused(create("Two", "~nobody/Two"), "Start the folder with / or ~/.");
   expect(await create("Two", "~/Two")).toMatchObject({ name: "Two", folder: realpathSync(join(host.folder, "Two")) });
+});
+
+test("creates the folder of a new project when there is none, and none for a project it refuses", async () => {
+  await using host = await start();
+  const create = (name: string, folder: string) => host.sync.createProject({ name, folder });
+  const top = realpathSync(host.folder);
+
+  const one = await create("One", "~/Code/one");
+  expect(one).toMatchObject({ folder: join(top, "Code/one"), folderMissing: false });
+  expect(readdirSync(one.folder)).toEqual([]);
+  // Through a link, and by a way that leads back: the folder is stored by its real path, and only that one is made.
+  symlinkSync(join(top, "Code"), join(top, "link"));
+  expect(await create("Two", `${top}/link/gone/../two`)).toMatchObject({ folder: join(top, "Code/two") });
+  expect(readdirSync(join(top, "Code")).sort()).toEqual(["one", "two"]);
+
+  await refused(create("One", join(top, "Code/three")), "That project name is already in use.");
+  await refused(create(" ", join(top, "Code/three")), "Enter a name and working folder.");
+  await refused(create("Three", "Code/three"), "Start the folder with / or ~/.");
+  expect(readdirSync(join(top, "Code")).sort()).toEqual(["one", "two"]);
+
+  // The missing folder of another project is still that project's, and stays missing.
+  rmSync(one.folder, { recursive: true });
+  await refused(create("Three", join(top, "link/one")), "That folder already belongs to a project.");
+  expect(existsSync(one.folder)).toBe(false);
+  // Also when its parent has become a link since, or in other letters, which the Mac's disk takes for the same.
+  const moved = await create("Moved", join(top, "Old/x"));
+  rmSync(join(top, "Old"), { recursive: true });
+  mkdirSync(join(top, "New"));
+  symlinkSync(join(top, "New"), join(top, "Old"));
+  await refused(create("Three", join(top, "Old/x")), "That folder already belongs to a project.");
+  expect(existsSync(moved.folder)).toBe(false);
+  await refused(create("Three", join(top, "Code/ONE")), "That folder already belongs to a project.");
+
+  // Where no folder can be, the system says why.
+  writeFileSync(join(top, "file"), "");
+  for (const folder of ["file", "file/three"]) {
+    await expect(create("Three", join(top, folder))).rejects.toThrow(/^Couldn’t create the folder: E/);
+  }
+  expect(host.projects().map((project) => project.name)).toEqual(["Moved", "One", "Two"]);
 });
 
 test("renames a project and changes its folder, by the same rules", async () => {

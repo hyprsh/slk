@@ -45,7 +45,7 @@ Edge cases: a wrong or revoked token returns to the sign-in screen and clears ca
 A project is a name plus one working folder. Every thread in it starts in that folder.
 
 - **Create and edit:** the first project is created in the empty state. Later ones use `/projects/new` (from the Hub scope menu, palette, or project chooser under "Start a thread"), then start a new thread in it. Editing uses `/project/<id>/settings` (from `…` or the Hub's project header). Both are pages in the main column with grouped cards and Back/Forward; leaving discards unsaved input.
-- **Rules:** duplicate names, folders already owned by another project, blank fields, and non-existent folders are refused with clear messages. Names compare trimmed; folders resolve to real paths with `~` expanded.
+- **Rules:** duplicate names, folders already owned by another project, and blank fields are refused with clear messages. A new project's folder is created when there is none, with those it is in; changing a project's folder needs one that exists. Names compare trimmed; folders resolve to real paths with `~` expanded.
 - **Icon:** the first letter of the project name in a small rounded square.
 - **Project settings:** name, folder, allowed commands, "Allow all" toggle (see [Permissions](#permissions)), and "Delete project".
 - **Instructions:** `~/.slk/AGENTS.md` and `<folder>/AGENTS.md` are included in every request, so edits apply on the next prompt.

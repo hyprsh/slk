@@ -94,7 +94,7 @@ export function ProjectForm({
         <FormNote className={notes}>
           {project
             ? "New threads in this project start in this folder."
-            : "Set the folder once. Every new thread in this project starts here."}
+            : "Every new thread in this project starts here. slk creates the folder if there is none."}
         </FormNote>
       </div>
       {project && (
