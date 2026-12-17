@@ -5,10 +5,18 @@
 import { encryptNotification, vapidHeaders } from "@block65/webcrypto-web-push";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ApnsDevice, PermissionAsk, PushDevice } from "./contract.ts";
+import type {
+  ApnsDevice,
+  PermissionAsk,
+  PermissionDecision,
+  PushDevice,
+  QuestionAnswer,
+  QuestionAsk,
+} from "./contract.ts";
 import type { Engine } from "./engine.ts";
 import { failureTitles } from "./failure-titles.ts";
 import { type Need, needs } from "./inbox.ts";
+import { showable } from "./showable.ts";
 
 /**
  * The push services the host sends to, by the end of their host names: Apple's, Google's (Chrome, Edge on Android),
@@ -54,6 +62,13 @@ const asks: Record<PermissionAsk["tool"], string> = {
   write: "Wants to write a file",
   edit: "Wants to edit a file",
 };
+
+/**
+ * What a notification of the app can be answered with, for a permission or a question: `ask` is the id of its entry,
+ * and `category` the buttons the app has for it (ios/Sources/SlkApp.swift): `permission` (Allow and Decline), `decline`
+ * (alone) or `question-<n>` (its n options). `shown` is what it asks, under the reason.
+ */
+type Answerable = { ask: number; category: string; shown: string };
 
 const log = (text: string) => console.error(`slk: push: ${text}`);
 
@@ -218,11 +233,13 @@ function createApns(home: string, servers: { production: string; sandbox: string
 
     /**
      * A notification of `thread`, which a tap opens (`thread` beside `aps`): a newer one of the same thread replaces it
-     * (the collapse id), and APNs keeps it 24 hours for a device it cannot reach.
+     * (the collapse id), and APNs keeps it 24 hours for a device it cannot reach. With `answerable` it has buttons.
      */
-    alert(thread: string, title: string, body: string, badge: number) {
+    alert(thread: string, title: string, why: string, badge: number, answerable: Answerable | undefined) {
+      const body = answerable?.shown ? `${why}\n${answerable.shown}` : why;
+      const aps = { alert: { title, body }, badge, sound: "default", "thread-id": thread };
       return send(
-        { aps: { alert: { title, body }, badge, sound: "default", "thread-id": thread }, thread },
+        answerable ? { aps: { ...aps, category: answerable.category }, thread, ask: answerable.ask } : { aps, thread },
         {
           "apns-push-type": "alert",
           "apns-priority": "10",
@@ -253,6 +270,7 @@ export function createPush(home: string, tests: readonly string[], apnsTests: re
     home,
     apnsTests.length === 2 ? { production: apnsTests[0]!, sandbox: apnsTests[1]! } : apnsServers,
   );
+  let visible: (thread: string) => boolean;
   const keysFile = join(home, "push-keys.json");
   const subscriptionsFile = join(home, "push-subscriptions.json");
   let keys: Promise<Keys> | undefined;
@@ -374,31 +392,63 @@ export function createPush(home: string, tests: readonly string[], apnsTests: re
     return "gone";
   }
 
-  /** What a notification says of why a thread needs its user. */
-  async function why(engine: Engine, thread: Started) {
-    if (thread.need === "answer") return "Asks you a question";
-    if (thread.need === "unread") return "Finished";
-    if (thread.need === "failed") return `Failed: ${thread.failure}`;
-    // The row says that a permission waits, and its entry, among the newest, which tool asks.
-    const newest = await engine.entries(thread.id, { order: "descending" }, 10);
-    const asked = newest.items.find((entry) => entry.kind === "slk.permission")?.data as PermissionAsk | undefined;
-    return asked ? asks[asked.tool] : "Wants your permission";
+  /** What a notification says of why a thread needs its user, and what the app can answer it with. */
+  async function why(engine: Engine, thread: Started): Promise<{ body: string; answerable?: Answerable }> {
+    if (thread.need === "unread") return { body: "Finished" };
+    if (thread.need === "failed") return { body: `Failed: ${thread.failure}` };
+    // The row says that something waits, and its entry, among the newest, what: the newest that has no answer.
+    const newest = (await engine.entries(thread.id, { order: "descending" }, 30)).items;
+    if (thread.need === "answer") {
+      const answered = newest
+        .filter((entry) => entry.kind === "slk.answer")
+        .map((entry) => (entry.data as QuestionAnswer).question);
+      const entry = newest.find(({ kind, id }) => kind === "slk.question" && !answered.includes(id));
+      const body = "Asks you a question";
+      if (!entry) return { body };
+      const { question, options } = entry.data as QuestionAsk;
+      // With its description, which the model is told the user chose too.
+      const choices = options.map(({ title, description }) =>
+        description === "" ? title : `${title}: ${description}`,
+      );
+      const shown = [question, ...choices.map((choice, index) => `${index + 1}. ${choice}`)].join("\n");
+      // A choice of two lines could pass for two.
+      if (!showable(shown) || choices.some((choice) => choice.includes("\n"))) return { body };
+      return { body, answerable: { ask: entry.id, category: `question-${options.length}`, shown } };
+    }
+    const decided = newest
+      .filter((entry) => entry.kind === "slk.decision")
+      .map((entry) => (entry.data as PermissionDecision).permission);
+    const entry = newest.find(({ kind, id }) => kind === "slk.permission" && !decided.includes(id));
+    if (!entry) return { body: "Wants your permission" };
+    const { tool, command, path } = entry.data as PermissionAsk;
+    const what = command ?? path ?? "";
+    const shown = showable(what) ? what : "";
+    // Allowed from a notification is only what it shows whole, which a file's change is not.
+    const whole = shown !== "" && (tool === "bash" || tool === "read");
+    return { body: asks[tool], answerable: { ask: entry.id, category: whole ? "permission" : "decline", shown } };
   }
+
+  const titleOf = (engine: Engine, thread: Started) => {
+    const project = engine.projects().find(({ id }) => id === thread.project);
+    return `${project?.name ?? "slk"} · ${thread.title || "New thread"}`;
+  };
 
   /**
    * Sends a notification of `thread` to every device: by Web Push the declarative form, which the service worker
    * shows in browsers that hand it over, and by APNs to the slk app. It carries the project and the title, why, where
-   * the thread is, and the number of threads that need the user, and nothing else of the thread.
+   * the thread is, and the number of threads that need the user. To the app also what is asked, when it can be shown
+   * whole, which is answered from the notification; and nothing else of the thread.
    */
   async function notify(engine: Engine, thread: Started, badge: number) {
     const devices = [...stored().values()];
     if (devices.length === 0 && !apns.any()) return;
-    const project = engine.projects().find(({ id }) => id === thread.project);
-    const title = `${project?.name ?? "slk"} · ${thread.title || "New thread"}`;
-    const body = await why(engine, thread);
+    const title = titleOf(engine, thread);
+    const { body, answerable } = await why(engine, thread);
     const tag = `thread-${thread.id}`;
     // APNs on its own: web push's subscriptions do not wait for it.
-    apns.alert(thread.id, title, body, badge).catch((error) => log(`APNs failed: ${(error as Error).message}`));
+    apns
+      .alert(thread.id, title, body, badge, answerable)
+      .catch((error) => log(`APNs failed: ${(error as Error).message}`));
     const results = await Promise.all(
       devices.map((one) => {
         const notification = { title, body, navigate: `${one.origin}/thread/${thread.id}`, tag, renotify: true };
@@ -465,6 +515,7 @@ export function createPush(home: string, tests: readonly string[], apnsTests: re
      * app follows the number of threads that need the user: a change of it without a notification is sent alone.
      */
     follow(engine: Engine, shown: (thread: string) => boolean) {
+      visible = shown;
       const all = () => [...engine.threads(), ...engine.threads({ archived: true })];
       // What each thread needed at the last change, and whether it was unread: a thread that is restored from the
       // archive needs its user for its unread reply again, which is not a new need.
@@ -508,6 +559,21 @@ export function createPush(home: string, tests: readonly string[], apnsTests: re
         }
         told = badge;
       });
+    },
+
+    /**
+     * After an answer from a notification of the app: what still waits in the thread gets one of its own, since the
+     * thread's need stays. Not when a visible page shows the thread, as for every notification.
+     */
+    async stillWaits(engine: Engine, thread: string) {
+      const all = [...engine.threads(), ...engine.threads({ archived: true })];
+      const row = all.find(({ id }) => id === thread);
+      const need = row && needs(row)[0];
+      if (!row || (need !== "permission" && need !== "answer") || visible(thread)) return;
+      const one = { id: thread, project: String(row.project), title: String(row.title), failure: "", need };
+      const { body, answerable } = await why(engine, one);
+      const badge = all.filter((other) => needs(other).length > 0).length;
+      await apns.alert(thread, titleOf(engine, one), body, badge, answerable);
     },
   };
 }

@@ -33,6 +33,8 @@ struct SlkApp: App {
         .ignoresSafeArea()
         .onChange(of: side, initial: true) { shell.side = side }
       }
+      // The insets are the device's alone: the rail's foot does not move with the keyboard.
+      .ignoresSafeArea(.keyboard)
     }
   }
 }
@@ -42,7 +44,7 @@ struct SlkApp: App {
 final class Shell {
   static let shared = Shell()
   enum Side: String { case left, right, top }
-  static let host = URL(string: Bundle.main.object(forInfoDictionaryKey: "SLKHost") as! String)!
+  nonisolated static let host = URL(string: Bundle.main.object(forInfoDictionaryKey: "SLKHost") as! String)!
   /// `-SLKLink <link>` at launch (the simulator, Xcode) opens the sign-in link instead of the host.
   static let start = UserDefaults.standard.string(forKey: "SLKLink").flatMap(URL.init(string:)) ?? host
 
@@ -203,7 +205,7 @@ final class Shell {
   func open(thread: String) {
     guard thread.range(of: "^[A-Za-z0-9_-]{1,100}$", options: .regularExpression) != nil else { return }
     // Not under a link's page (Links).
-    webView.window?.rootViewController?.dismiss(animated: true)
+    links.page?.dismiss(animated: true)
     webView.load(URLRequest(url: Self.host.appending(path: "thread/\(thread)")))
   }
 
@@ -234,7 +236,7 @@ final class Messages: NSObject, WKScriptMessageHandler {
   }
 }
 
-/** The web view without WebKit's form bar (↑ ↓ ✓) over the keyboard: the page has one field at a time (#86). */
+/** The web view without WebKit's form bar (↑ ↓ ✓) over the keyboard, which takes the room of the thread (#86). */
 final class WebView: WKWebView {
   override var inputAccessoryView: UIView? { nil }
 }
@@ -382,6 +384,8 @@ extension Color {
 /** Keeps the host's pages in the shell, tells a new page the rail's side, and opens every other link outside it. */
 final class Links: NSObject, WKNavigationDelegate, WKUIDelegate {
   weak var shell: Shell?
+  /// The web page that is open over the host's, if one is.
+  private(set) weak var page: SFSafariViewController?
 
   /**
    * Opens a link that leaves the host: a web address in the app that claims it, else in Safari's view over the page
@@ -392,8 +396,11 @@ final class Links: NSObject, WKNavigationDelegate, WKUIDelegate {
     guard url.scheme == "https" || url.scheme == "http", webView.url?.path() != "/settings" else {
       return UIApplication.shared.open(url)
     }
-    UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { opened in
-      if !opened { webView.window?.rootViewController?.present(SFSafariViewController(url: url), animated: true) }
+    UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { [weak self] opened in
+      if opened { return }
+      let page = SFSafariViewController(url: url)
+      webView.window?.rootViewController?.present(page, animated: true)
+      self?.page = page
     }
   }
 
@@ -438,13 +445,17 @@ final class Links: NSObject, WKNavigationDelegate, WKUIDelegate {
   }
 }
 
-/** Asks for notifications at launch, gives the device token to the shell, shows them in the app too, and opens a tapped one's thread. */
+/**
+ * Asks for notifications at launch, gives the device token to the shell, shows them in the app too, opens a tapped one's
+ * thread, and answers what a notification asks from its buttons (#66).
+ */
 final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
   func application(
     _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
     let center = UNUserNotificationCenter.current()
     center.delegate = self
+    center.setNotificationCategories(Self.categories)
     center.requestAuthorization(options: [.alert, .badge, .sound]) { granted, _ in
       if granted { Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() } }
     }
@@ -465,10 +476,86 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
     [.banner, .list, .sound, .badge]
   }
 
+  // With a completion handler, which is called on the main thread: that of the `async` form is not, and UIKit then ends
+  // the app.
   nonisolated func userNotificationCenter(
-    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
-  ) async {
-    guard let thread = response.notification.request.content.userInfo["thread"] as? String else { return }
-    await MainActor.run { Shell.shared.open(thread: thread) }
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler done: @escaping @Sendable () -> Void
+  ) {
+    let content = response.notification.request.content
+    let (title, action) = (content.title, response.actionIdentifier)
+    let (thread, ask) = (content.userInfo["thread"] as? String, content.userInfo["ask"] as? Int)
+    let words = (response as? UNTextInputNotificationResponse)?.userText
+    Task { @MainActor in
+      defer { done() }
+      guard let thread else { return }
+      guard action != UNNotificationDefaultActionIdentifier, let ask else { return Shell.shared.open(thread: thread) }
+      let answer: [String: Any] =
+        if action == "once" || action == "decline" {
+          ["thread": thread, "permission": ask, "decision": action]
+        } else if let words {
+          ["thread": thread, "question": ask, "text": words]
+        } else {
+          ["thread": thread, "question": ask, "option": Int(action)!]
+        }
+      guard let problem = await Self.send(answer) else { return }
+      // Said where it was tapped; a tap opens the thread.
+      let failed = UNMutableNotificationContent()
+      failed.title = title
+      failed.body = problem
+      failed.userInfo = ["thread": thread]
+      try? await UNUserNotificationCenter.current().add(
+        UNNotificationRequest(identifier: "failed-\(thread)", content: failed, trigger: nil))
+    }
   }
+
+  /**
+   * The buttons of what a notification asks, by the category the host gives it (host/push.ts). What has the agent go on
+   * wants the phone unlocked; a Decline runs nothing, and does not.
+   */
+  private static var categories: Set<UNNotificationCategory> {
+    let allow = UNNotificationAction(identifier: "once", title: "Allow", options: .authenticationRequired)
+    let decline = UNNotificationAction(identifier: "decline", title: "Decline", options: .destructive)
+    let words = UNTextInputNotificationAction(
+      identifier: "text", title: "Answer…", options: .authenticationRequired, textInputButtonTitle: "Send",
+      textInputPlaceholder: "Your answer")
+    let category = { (name: String, actions: [UNNotificationAction]) in
+      UNNotificationCategory(identifier: name, actions: actions, intentIdentifiers: [])
+    }
+    let questions = (2...6).map { count in
+      category(
+        "question-\(count)",
+        (0..<count).map {
+          UNNotificationAction(identifier: "\($0)", title: "Choose \($0 + 1)", options: .authenticationRequired)
+        } + [words])
+    }
+    return Set([category("permission", [allow, decline]), category("decline", [decline])] + questions)
+  }
+
+  /** Sends an answer to the host, signed in as the page is. Returns what to say if the host did not say it took it. */
+  private static func send(_ answer: [String: Any]) async -> String? {
+    do {
+      var request = URLRequest(url: Shell.host.appending(path: "api/answer"), timeoutInterval: 20)
+      request.httpMethod = "POST"
+      request.httpBody = try JSONSerialization.data(withJSONObject: answer)
+      let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
+      request.httpShouldHandleCookies = false
+      request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(
+        with: cookies.filter { $0.domain == Shell.host.host() })
+      let (data, response) = try await URLSession.shared.data(for: request, delegate: NoRedirects())
+      switch (response as? HTTPURLResponse)?.statusCode {
+      case 204: return nil
+      case 401: return "Not answered: slk is not signed in here."
+      default: return "Not answered: \(String(decoding: data, as: UTF8.self))"
+      }
+    } catch { return "slk did not confirm the answer: \(error.localizedDescription)" }
+  }
+}
+
+/** The cookie goes to the host alone, which redirects nothing. */
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest
+  ) async -> URLRequest? { nil }
 }

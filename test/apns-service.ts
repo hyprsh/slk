@@ -22,8 +22,15 @@ export type ApnsReceived = {
   expiration: string | null;
   collapseId: string | null;
   payload: {
-    aps: { alert?: { title: string; body: string }; badge: number; sound?: string; "thread-id"?: string };
+    aps: {
+      alert?: { title: string; body: string };
+      badge: number;
+      sound?: string;
+      "thread-id"?: string;
+      category?: string;
+    };
     thread?: string;
+    ask?: number;
   };
 };
 

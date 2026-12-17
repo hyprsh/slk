@@ -348,8 +348,8 @@ export function Menu({
                 railSide === "top"
                   ? "top-[68px] left-[77px]"
                   : railSide === "left"
-                    ? "bottom-[44px] left-[calc(env(safe-area-inset-left)+8px)]"
-                    : "right-[calc(env(safe-area-inset-right)+8px)] bottom-[44px]",
+                    ? "bottom-[calc(env(safe-area-inset-bottom)+10px)] left-[calc(env(safe-area-inset-left)+8px)]"
+                    : "right-[calc(env(safe-area-inset-right)+8px)] bottom-[calc(env(safe-area-inset-bottom)+10px)]",
               )}
             />
           ) : (

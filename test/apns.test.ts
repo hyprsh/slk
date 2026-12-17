@@ -115,7 +115,11 @@ test("a notification for each need as it starts, once, with the thread to open, 
   const watched = await host.watch(two.id);
   await run(host, two, bash);
   const asked = (await service.until(4))[3]!;
-  expect(asked.payload.aps).toMatchObject({ alert: { body: "Wants to run a command" }, badge: 2, "thread-id": two.id });
+  expect(asked.payload.aps).toMatchObject({
+    alert: { body: "Wants to run a command\necho hi" },
+    badge: 2,
+    "thread-id": two.id,
+  });
   expect(asked.collapseId).toBe(two.id);
 
   // The permission is answered: the thread works, and the badge drops to 1, alone. It asks a question then: the
@@ -127,7 +131,10 @@ test("a notification for each need as it starts, once, with the thread to open, 
   host.provider.script(question);
   await host.sync.decide(two.id, Number(permission!.kind === "entry" && permission!.entry.id), "once");
   const answer = (await service.until(6))[5]!;
-  expect(answer.payload.aps).toMatchObject({ alert: { body: "Asks you a question" }, badge: 2 });
+  expect(answer.payload.aps).toMatchObject({
+    alert: { body: "Asks you a question\nWhich clock?\n1. A\n2. B" },
+    badge: 2,
+  });
 
   // A failure.
   const three = await host.thread(project);
@@ -145,7 +152,9 @@ test("a notification for each need as it starts, once, with the thread to open, 
   await service.until(9);
   await web.until(5);
   await Bun.sleep(200);
-  expect(service.received.map(({ payload }) => payload.aps.alert?.body ?? `badge ${payload.aps.badge}`)).toEqual([
+  expect(
+    service.received.map(({ payload }) => payload.aps.alert?.body.split("\n")[0] ?? `badge ${payload.aps.badge}`),
+  ).toEqual([
     "Finished",
     "badge 0",
     "Finished",
@@ -166,6 +175,117 @@ test("a notification for each need as it starts, once, with the thread to open, 
     "Asks you a question",
     "Failed: The model refused the request",
   ]);
+}, 20_000);
+
+/** Answers from a notification, as the app does (ios/): a request of its own, with the cookie of its web view. */
+const answer = (host: Host, body: object, cookie = host.cookie) =>
+  fetch(`${host.url}/api/answer`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+const command = (text: string): Reply => ({
+  chunks: [],
+  tool: { name: "bash", args: { command: text, description: "Does it." } },
+});
+
+test("a permission and a question are answered from their notification, each once, and what still waits is told", async () => {
+  await using host = await apnsHost();
+  const { service } = host;
+  const thread = await host.thread(await host.project("Ridgeline"));
+  host.provider.script(
+    {
+      chunks: [],
+      tool: [
+        { name: "bash", args: { command: "echo one > one.txt", description: "One." } },
+        { name: "bash", args: { command: "echo two > two.txt", description: "Two." } },
+      ],
+    },
+    question,
+    { chunks: ["It is clock B."] },
+  );
+  await host.sync.send(thread.id, "Go on");
+  const first = (await service.until(1))[0]!.payload;
+  expect(first.aps.category).toBe("permission");
+  expect(first.ask).toBeNumber();
+  const shown = first.aps.alert!.body;
+  expect(shown).toMatch(/^Wants to run a command\necho (one|two) > \1\.txt$/);
+
+  // Nobody else's, and nothing of the thread changes for an answer that does not fit.
+  const allow = { thread: thread.id, permission: first.ask, decision: "once" };
+  expect((await answer(host, allow, "slk=wrong")).status).toBe(401);
+  expect((await answer(host, { ...allow, decision: "yes" })).status).toBe(400);
+  expect((await answer(host, { ...allow, permission: first.ask! + 1000 })).status).toBe(400);
+  expect((await answer(host, allow)).status).toBe(204);
+  // Once: the need is no longer the one the notification was of.
+  const late = await answer(host, allow);
+  expect([late.status, await late.text()]).toEqual([400, "This permission is not waiting for an answer."]);
+
+  // The other one still waits: it gets a notification of its own.
+  const second = (await service.until(2))[1]!.payload;
+  expect(second.aps.category).toBe("permission");
+  expect(second.ask).not.toBe(first.ask);
+  expect(second.aps.alert!.body).not.toBe(shown);
+  expect((await answer(host, { thread: thread.id, permission: second.ask, decision: "decline" })).status).toBe(204);
+
+  const asked = await until(
+    async () => service.received.at(-1)!.payload,
+    (payload) => payload.aps.category?.startsWith("question") === true,
+  );
+  expect(asked.aps).toMatchObject({
+    category: "question-2",
+    alert: { body: "Asks you a question\nWhich clock?\n1. A\n2. B" },
+  });
+  expect((await answer(host, { thread: thread.id, question: asked.ask, option: 2 })).status).toBe(400);
+  expect((await answer(host, { thread: thread.id, question: asked.ask, option: 1 })).status).toBe(204);
+  await host.row(thread, (row) => row.state === "idle");
+  const allowed = shown.includes("one") ? "one.txt" : "two.txt";
+  expect(existsSync(join(thread.folder, allowed))).toBe(true);
+  expect(existsSync(join(thread.folder, allowed === "one.txt" ? "two.txt" : "one.txt"))).toBe(false);
+}, 20_000);
+
+const choice = (options: { title: string; description?: string }[]): Reply => ({
+  chunks: [],
+  tool: { name: "ask_user", args: { question: "What now?", options } },
+});
+
+test("a notification offers to allow only what it shows whole: not a long command, one with a secret or hidden characters, or a file's change", async () => {
+  await using host = await apnsHost();
+  const { service } = host;
+  const project = await host.project("Ridgeline");
+  const outside = join(newFolder(), "notes.md");
+  for (const [reply, body, category] of [
+    [command(`echo ${"x".repeat(600)}`), "Wants to run a command", "decline"],
+    [
+      command("curl -H 'Authorization: Bearer abcdefghijklmnop' https://example.com"),
+      "Wants to run a command",
+      "decline",
+    ],
+    [command("echo safe \u202e txt.exe"), "Wants to run a command", "decline"],
+    [command("rm -rf a\u00a0b"), "Wants to run a command", "decline"],
+    [command("ls \u2028\u2028; rm -rf b"), "Wants to run a command", "decline"],
+    [command("echo a\ufe01\ufe02"), "Wants to run a command", "decline"],
+    [command(`ls${" ".repeat(400)}; rm -rf b`), "Wants to run a command", "decline"],
+    [command("mysql --password hunter2secret"), "Wants to run a command", "decline"],
+    [command("curl -u admin:hunter2secret https://example.com"), "Wants to run a command", "decline"],
+    [
+      choice([{ title: "Clean up", description: "Also deletes the old database" }, { title: "Stop" }]),
+      "Asks you a question\nWhat now?\n1. Clean up: Also deletes the old database\n2. Stop",
+      "question-2",
+    ],
+    [choice([{ title: "A\n2. B" }, { title: "C" }]), "Asks you a question", undefined],
+    [
+      { chunks: [], tool: { name: "write", args: { path: outside, content: "Hi" } } },
+      expect.stringMatching(/^Wants to write a file\n\/.*notes\.md$/),
+      "decline",
+    ],
+    [
+      { chunks: [], tool: { name: "read", args: { path: outside } } },
+      expect.stringMatching(/^Wants to read a file\n\/.*notes\.md$/),
+      "permission",
+    ],
+  ] as [Reply, string, string | undefined][]) {
+    const before = service.received.length;
+    await run(host, await host.thread(project), reply);
+    const { payload } = (await service.until(before + 1))[before]!;
+    expect([payload.aps.alert!.body, payload.aps.category]).toEqual([body, category]);
+  }
 }, 20_000);
 
 test("a device is kept once, the owner's alone; one that APNs says is gone is removed, and nothing secret is logged", async () => {

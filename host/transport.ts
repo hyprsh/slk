@@ -293,6 +293,29 @@ export function createTransport(build: string, push: Push, providers: Providers)
     return opened.watch?.stop();
   }
 
+  /** Decides a permission: of a client's request, or from a notification. */
+  async function decide(given: unknown) {
+    const args = fields(given, ["thread", "permission", "decision"]);
+    const permission = entry(args.permission, "permission");
+    if (typeof args.decision !== "string" || !decisions.includes(args.decision)) {
+      throw new Refused("The decision is not one slk knows.");
+    }
+    await engine.decide(id(args.thread, "thread"), permission, args.decision as Decision);
+  }
+
+  /** Answers a question: of a client's request, or from a notification. */
+  async function reply(given: unknown) {
+    const args = fields(given, ["thread", "question", "option", "text"]);
+    const question = entry(args.question, "question");
+    // One of the two: an option, by its place among the question's six at most, or the user's own words.
+    if ((args.option === undefined) === (args.text === undefined)) {
+      throw new Refused("An answer is an option or a text.");
+    }
+    const option = args.option === undefined ? null : integer(args.option, "option", 5);
+    const words = args.text === undefined ? null : text(args.text, "answer", maxPrompt);
+    await engine.answer(id(args.thread, "thread"), question, { option, text: words });
+  }
+
   /** Does what a request asks for, with every argument checked, and answers it. Throws what refuses it. */
   async function act(socket: Socket, client: Client, request: number, method: unknown, given: unknown) {
     const answer = (result: unknown) => send(socket, client, { type: "answer", id: request, result });
@@ -365,27 +388,12 @@ export function createTransport(build: string, push: Push, providers: Providers)
       case "resume":
         await engine.resume(threadArg(given));
         return answer(null);
-      case "decide": {
-        const args = fields(given, ["thread", "permission", "decision"]);
-        const permission = entry(args.permission, "permission");
-        if (typeof args.decision !== "string" || !decisions.includes(args.decision)) {
-          throw new Refused("The decision is not one slk knows.");
-        }
-        await engine.decide(id(args.thread, "thread"), permission, args.decision as Decision);
+      case "decide":
+        await decide(given);
         return answer(null);
-      }
-      case "answer": {
-        const args = fields(given, ["thread", "question", "option", "text"]);
-        const question = entry(args.question, "question");
-        // One of the two: an option, by its place among the question's six at most, or the user's own words.
-        if ((args.option === undefined) === (args.text === undefined)) {
-          throw new Refused("An answer is an option or a text.");
-        }
-        const option = args.option === undefined ? null : integer(args.option, "option", 5);
-        const words = args.text === undefined ? null : text(args.text, "answer", maxPrompt);
-        await engine.answer(id(args.thread, "thread"), question, { option, text: words });
+      case "answer":
+        await reply(given);
         return answer(null);
-      }
       case "open": {
         const args = fields(given, ["thread", "from"]);
         return open(
@@ -633,7 +641,7 @@ export function createTransport(build: string, push: Push, providers: Providers)
 
   /**
    * The files of `/api/` that are not the WebSocket, for a signed-in request whose `Origin` is
-   * checked: `POST /api/upload`, `GET /api/attachment` and `GET /api/file`. The rest is 404.
+   * checked: `POST /api/upload`, `POST /api/answer`, `GET /api/attachment` and `GET /api/file`. The rest is 404.
    */
   async function files(request: Request, route: string): Promise<Response> {
     const query = new URL(request.url, "http://localhost").searchParams;
@@ -647,6 +655,16 @@ export function createTransport(build: string, push: Push, providers: Providers)
         const bytes = await bodyOf(request, mostUpload);
         if (!bytes) return new Response(`${file} is over 20 MB.`, { status: 413 });
         return Response.json({ id: await engine.upload(thread, file, bytes) } satisfies Uploaded);
+      }
+      if (route === "POST /api/answer") {
+        const bytes = await bodyOf(request, 64 * 1024);
+        if (!bytes) return new Response("The answer is too long.", { status: 413 });
+        const given = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown> | null;
+        await (given?.permission === undefined ? reply(given) : decide(given));
+        push
+          .stillWaits(engine, String(given!.thread))
+          .catch((error) => console.error(`slk: push: ${(error as Error).message}`));
+        return new Response(null, { status: 204 });
       }
       if (route === "GET /api/attachment") {
         const image = await engine.attachment(
@@ -666,7 +684,7 @@ export function createTransport(build: string, push: Push, providers: Providers)
     } catch (error) {
       // What the client sent, or what the engine refuses: no such thread, a file it does not take, a picture it does
       // not show.
-      const status = error instanceof Refused || route === "POST /api/upload" ? 400 : 404;
+      const status = error instanceof Refused || request.method === "POST" ? 400 : 404;
       return new Response(error instanceof Error ? error.message : String(error), { status });
     }
     return new Response("Not found", { status: 404 });
