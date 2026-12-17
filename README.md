@@ -139,7 +139,11 @@ The service does not see your shell's variables. Without a key in Settings, slk 
 
 </details>
 
-## Google AI Ultra sign-in
+<a id="google-ai-ultra-sign-in"></a>
+<details>
+<summary>Google AI Ultra sign-in</summary>
+
+<br>
 
 The other providers need no setup. The Google AI Ultra plan signs in through a Google client of your own, which you make once:
 
@@ -152,6 +156,8 @@ The other providers need no setup. The Google AI Ultra plan signs in through a G
 On the Mac the sign-in finishes by itself. On a phone the last page (an address on `127.0.0.1`) does not load: copy its address from the address bar and paste it into Settings.
 
 In testing mode Google's sign-in lasts 7 days, so you sign in again each week. Publishing the app, or having Google verify it, lifts that.
+
+</details>
 
 ## Roadmap
 
