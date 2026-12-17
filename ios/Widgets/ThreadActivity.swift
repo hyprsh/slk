@@ -12,15 +12,18 @@ struct SlkWidgets: WidgetBundle {
 struct ThreadActivity: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: ThreadAttributes.self) { context in
-      HStack(alignment: .top, spacing: 12) {
-        Mark(waits: context.state.waits).padding(.top, 3)
-        VStack(alignment: .leading, spacing: 2) {
-          Text(context.attributes.project).font(.caption).foregroundStyle(.secondary)
-          Text(context.title).font(.headline).lineLimit(1)
-          Line(context: context).font(.subheadline)
+      VStack(alignment: .leading, spacing: 8) {
+        HStack(alignment: .top, spacing: 12) {
+          Mark(waits: context.state.waits).padding(.top, 3)
+          VStack(alignment: .leading, spacing: 2) {
+            Text(context.attributes.project).font(.caption).foregroundStyle(.secondary)
+            Text(context.title).font(.headline).lineLimit(1)
+            Line(context: context).font(.subheadline)
+          }
+          Spacer(minLength: 0)
+          Clock(context: context).font(.subheadline).foregroundStyle(.secondary)
         }
-        Spacer(minLength: 0)
-        Clock(context: context).font(.subheadline).foregroundStyle(.secondary)
+        if let ask = context.state.ask, !context.isStale { Permission(thread: context.attributes.thread, ask: ask) }
       }
       .padding(16)
       .widgetURL(context.url)
@@ -34,9 +37,14 @@ struct ThreadActivity: Widget {
           VStack(alignment: .leading, spacing: 2) {
             Text(context.title).font(.headline).lineLimit(1)
             Line(context: context).font(.subheadline)
+            if let ask = context.state.ask, !context.isStale {
+              Permission(thread: context.attributes.thread, ask: ask)
+            }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.horizontal, 6)
+          // The island is no higher than this takes with the buttons.
+          .dynamicTypeSize(context.state.ask == nil ? ...DynamicTypeSize.accessibility5 : ...DynamicTypeSize.large)
         }
       } compactLeading: {
         Mark(waits: context.state.waits)
@@ -77,6 +85,35 @@ private struct Mark: View {
     .frame(width: 22, height: 20)
     .foregroundStyle(waits ? AnyShapeStyle(Color(red: 0xd4 / 255, green: 0x8b / 255, blue: 0x32 / 255)) : AnyShapeStyle(.primary))
     .accessibilityLabel(waits ? "Needs you" : "Working")
+  }
+}
+
+/**
+ * The permission a thread waits for: what it asks for, with Allow and Decline. Allow is there only for what the host
+ * says is shown whole (`onCard` in host/showable.ts); else Decline alone, and a tap on the card opens the thread.
+ */
+private struct Permission: View {
+  let thread: String
+  let ask: ThreadAttributes.Ask
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      if !ask.text.isEmpty {
+        // Of one size whatever the user's, since it must not be cut: at half of it, 60 characters fit on one line.
+        Text(ask.text).font(.system(size: 13, design: .monospaced)).lineLimit(ask.whole ? 2 : 1)
+          .minimumScaleFactor(ask.whole ? 0.5 : 1).layoutPriority(1)
+      }
+      HStack(spacing: 8) {
+        Button(intent: DeclineIntent(thread: thread, permission: ask.id)) { Text("Decline").frame(maxWidth: .infinity) }
+          .tint(.red)
+        if ask.whole {
+          Button(intent: AllowIntent(thread: thread, permission: ask.id)) { Text("Allow").frame(maxWidth: .infinity) }
+        } else {
+          Text("Open to review").frame(maxWidth: .infinity).foregroundStyle(.secondary)
+        }
+      }
+      .font(.subheadline.weight(.medium))
+    }
   }
 }
 

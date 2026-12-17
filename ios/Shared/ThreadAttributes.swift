@@ -11,6 +11,17 @@ struct ThreadAttributes: ActivityAttributes {
     var line: String
     /// Whether it waits for its user.
     var waits: Bool
+    /// The permission it waits for.
+    var ask: Ask?
+  }
+
+  struct Ask: Codable, Hashable {
+    /// The id of the entry that asks.
+    var id: Int
+    /// The command or the file, or nothing when it cannot be shown.
+    var text: String
+    /// Whether `text` is the whole of what Allow would allow.
+    var whole: Bool
   }
 
   let thread: String

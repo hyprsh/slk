@@ -17,7 +17,7 @@ import type { Engine } from "./engine.ts";
 import { failureTitles } from "./failure-titles.ts";
 import { type Need, needs } from "./inbox.ts";
 import { createLive, type LiveToken } from "./live.ts";
-import { showable } from "./showable.ts";
+import { asks, showable, wants } from "./showable.ts";
 
 /**
  * The push services the host sends to, by the end of their host names: Apple's, Google's (Chrome, Edge on Android),
@@ -55,14 +55,6 @@ type Subscription = PushDevice & { added: number; accepted: boolean };
  * says. A copy, made where the row is read: the compiler warns of the engine's rows passed on.
  */
 type Started = { id: string; project: string; title: string; failure: string; need: Need };
-
-/** What a notification says: a permission's by the tool that asks. */
-const asks: Record<PermissionAsk["tool"], string> = {
-  bash: "Wants to run a command",
-  read: "Wants to read a file",
-  write: "Wants to write a file",
-  edit: "Wants to edit a file",
-};
 
 /**
  * What a notification of the app can be answered with, for a permission or a question: `ask` is the id of its entry,
@@ -465,12 +457,12 @@ export function createPush(
       .map((entry) => (entry.data as PermissionDecision).permission);
     const entry = newest.find(({ kind, id }) => kind === "slk.permission" && !decided.includes(id));
     if (!entry) return { body: "Wants your permission" };
-    const { tool, command, path } = entry.data as PermissionAsk;
-    const what = command ?? path ?? "";
-    const shown = showable(what) ? what : "";
-    // Allowed from a notification is only what it shows whole, which a file's change is not.
-    const whole = shown !== "" && (tool === "bash" || tool === "read");
-    return { body: asks[tool], answerable: { ask: entry.id, category: whole ? "permission" : "decline", shown } };
+    const asked = entry.data as PermissionAsk;
+    const { text, whole } = asks(asked);
+    return {
+      body: wants[asked.tool],
+      answerable: { ask: entry.id, category: whole ? "permission" : "decline", shown: text },
+    };
   }
 
   const titleOf = (engine: Engine, thread: Started) => {

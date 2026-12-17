@@ -3,9 +3,9 @@
 // tokens they are sent to, ends those the host could not (ios/Sources/SlkApp.swift), and draws them (ios/Widgets).
 import { existsSync, readFileSync } from "node:fs";
 import { describe } from "./calls.ts";
-import type { Thread } from "./contract.ts";
+import type { PermissionAsk, Thread } from "./contract.ts";
 import type { Doing, Engine } from "./engine.ts";
-import { showable } from "./showable.ts";
+import { onCard, showable, wants } from "./showable.ts";
 
 /**
  * How long a thread works before it has an activity, in milliseconds: a short reply needs none. And how long one update
@@ -22,8 +22,8 @@ const again = 10 * 60_000;
  */
 export type LiveToken = { token: string; environment: "sandbox" | "production"; thread: string | null };
 
-/** A thread that works: whether its activity was started, what it shows, since when, and what is done next. */
-type Work = { began: number; started: boolean; shows: string; waits: boolean; sent: number; timer: Timer | undefined };
+/** A thread that works: whether its activity was started, what it shows, what it needs, since when, and what is done next. */
+type Work = { began: number; started: boolean; shows: string; needs: string; sent: number; timer: Timer | undefined };
 
 type Send = (to: LiveToken, payload: string, headers: Record<string, string>) => Promise<boolean | "gone">;
 
@@ -72,7 +72,20 @@ export function createLive(
     if (state === "waiting") return waitsFor[0] === "permission" ? "Waiting for permission" : "Asks you a question";
     return state === "failed" ? "Failed" : state === "stopped" ? "Stopped" : "Finished";
   }
-  const showsOf = (thread: Thread) => `${lineOf(thread)}\n${String(thread.title)}`;
+  /** Whether a thread waits for its user, and for which permission. */
+  const needOf = ({ id, state }: Thread) => (state === "waiting" ? `waits ${engine.asked(id) ?? ""}` : "");
+  const showsOf = (thread: Thread) => `${lineOf(thread)}\n${String(thread.title)}\n${needOf(thread)}`;
+
+  /** The permission that a thread waits for, which the activity has buttons for. */
+  async function askOf({ id, state }: Thread) {
+    const entry = state === "waiting" ? engine.asked(id) : undefined;
+    if (entry === undefined) return;
+    const { items } = await engine.entries(id, { minEntryId: entry, maxEntryId: entry, order: "ascending" }, 1);
+    const asked = items[0]!.data as PermissionAsk;
+    return { line: wants[asked.tool], ask: { id: entry, ...onCard(asked) } };
+  }
+  /** The last `askOf`: the next waits for it, so that no event overtakes one that had to read what is asked. */
+  let asking: ReturnType<typeof askOf> = Promise.resolve(undefined);
 
   /**
    * Sends an event of a thread's activity to some tokens, and forgets those that are gone. `began`, in seconds, is for a
@@ -81,15 +94,17 @@ export function createLive(
   async function tell(to: LiveToken[], event: "start" | "update" | "end", thread: Thread, now: boolean, began = 0) {
     const timestamp = Math.floor(Date.now() / 1000);
     const title = String(thread.title);
-    const line = lineOf(thread);
     const waits = thread.state === "waiting";
     const start = event === "start";
     const project = engine.projects().find((one) => one.id === thread.project)?.name ?? "slk";
+    const does = lineOf(thread);
+    asking = asking.catch(() => undefined).then(() => askOf(thread));
+    const { line, ask } = (await asking) ?? { line: does, ask: undefined };
     const payload = JSON.stringify({
       aps: {
         timestamp,
         event,
-        "content-state": { title, line, waits },
+        "content-state": { title, line, waits, ask },
         // Of several, the Dynamic Island shows one that waits.
         "relevance-score": waits ? 100 : 50,
         "stale-date": timestamp + staleAfter,
@@ -131,7 +146,7 @@ export function createLive(
     const { id } = thread;
     clearTimeout(work.timer);
     work.shows = showsOf(thread);
-    work.waits = thread.state === "waiting";
+    work.needs = needOf(thread);
     work.sent = Number(Date.now());
     work.timer = setTimeout(() => update(id, work), again);
   }
@@ -139,7 +154,7 @@ export function createLive(
   function update(id: string, work: Work) {
     const thread = all().find((one) => one.id === id);
     if (!thread || !active(thread)) return;
-    const urgent = work.waits !== (thread.state === "waiting");
+    const urgent = work.needs !== needOf(thread);
     noted(thread, work);
     const to = stored().filter((one) => one.thread === id);
     tell(to, "update", thread, urgent).catch(log);
@@ -167,14 +182,14 @@ export function createLive(
       if (!work) {
         // One that has an activity already: from before the host started again.
         const started = stored().some((one) => one.thread === id);
-        const made: Work = { began: now, started, shows: "", waits: false, sent: 0, timer: undefined };
+        const made: Work = { began: now, started, shows: "", needs: "", sent: 0, timer: undefined };
         works.set(id, made);
         if (!started) made.timer = setTimeout(() => begin(id, made), times.begins);
         work = made;
       }
       if (!work.started || showsOf(thread) === work.shows) continue;
       const changed = work;
-      const due = changed.waits === (thread.state === "waiting") ? Math.max(0, changed.sent + times.every - now) : 0;
+      const due = changed.needs === needOf(thread) ? Math.max(0, changed.sent + times.every - now) : 0;
       clearTimeout(changed.timer);
       changed.timer = setTimeout(() => update(id, changed), due);
     }
