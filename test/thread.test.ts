@@ -823,8 +823,15 @@ test("a long thread holds the newest entries and loads the earlier ones near the
 
   // At the top, the earlier entries arrive, and the prompt that is read does not move while they do.
   const oldest = title(page, 2, held[0]!);
-  await page.evaluate(`document.querySelector("[data-view]").scrollTop = 0`);
-  const at = await below(oldest);
+  // Once the view has slid in (`below`): where it is as the view gets there, and not a moment later: each time entries take their height it is put back to
+  // the nearest whole pixel, so that two such places can be more than a pixel apart (#72).
+  await below(oldest);
+  const at = await inPage<number>(
+    oldest,
+    `const view = document.querySelector("[data-view]");
+    view.scrollTop = 0;
+    return element.getBoundingClientRect().top - view.getBoundingClientRect().top;`,
+  );
   expect(at).toBeGreaterThan(0);
   await until(
     () => headings.count(),
