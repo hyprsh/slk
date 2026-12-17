@@ -582,19 +582,20 @@ function Notifications({ sync }: { sync: Sync }) {
 }
 
 /**
- * When the iOS app stops opening, as a text: TestFlight ends a build after 90 days. The app names its build in the user
- * agent, by the minute it was made in UTC (ios/build.sh); a build of Xcode's own has another number and does not expire.
+ * Which build the iOS app is, by the number TestFlight shows, and when it stops opening, as a text: TestFlight ends a
+ * build after 90 days. The app names its build in the user agent, by the minute it was made in UTC (ios/build.sh); a
+ * build of Xcode's own has another number and does not expire.
  */
-function appExpiry() {
-  const made = / slkapp\/(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)\b/.exec(navigator.userAgent);
+function appBuild() {
+  const made = / slkapp\/((\d{4})(\d\d)(\d\d)(\d\d)(\d\d))\b/.exec(navigator.userAgent);
   if (!made) return null;
-  const [year, month, day, hour, minute] = made.slice(1).map(Number) as [number, number, number, number, number];
+  const [year, month, day, hour, minute] = made.slice(2).map(Number) as [number, number, number, number, number];
   const days = Math.ceil((Date.UTC(year, month - 1, day + 90, hour, minute) - Date.now()) / 86_400_000);
-  return days > 0 ? `Expires in ${days} ${days === 1 ? "day" : "days"}` : "Expired";
+  return `Build ${made[1]} · ${days > 0 ? `Expires in ${days} ${days === 1 ? "day" : "days"}` : "Expired"}`;
 }
 
 function About({ settings }: { settings: Settings }) {
-  const [expiry] = useState(appExpiry);
+  const [build] = useState(appBuild);
   return (
     <Section title="About">
       <dl className={`${card} divide-y divide-line text-[13.5px] leading-[1.55]`}>
@@ -602,10 +603,10 @@ function About({ settings }: { settings: Settings }) {
           <dt className="shrink-0 text-mut">Version</dt>
           <dd className="text-right font-mono text-[12.5px]">slk {settings.version}</dd>
         </div>
-        {expiry && (
+        {build && (
           <div className="flex items-center justify-between gap-4 px-4 py-3">
             <dt className="shrink-0 text-mut">iOS app</dt>
-            <dd className="text-right">{expiry}</dd>
+            <dd className="text-right">{build}</dd>
           </div>
         )}
         <div className="flex items-center justify-between gap-4 px-4 py-3">
