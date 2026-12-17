@@ -251,6 +251,7 @@ test("`…` is an anchored pull-down menu, and Model & effort is a touch pop-up 
     "Pin thread",
     "Rename thread",
     "New thread",
+    "Issues",
     "Project settings",
     "Dark appearance",
     "Settings",

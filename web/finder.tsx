@@ -2,7 +2,19 @@
 // under it, for the keyboard first. The field keeps the keyboard and names the chosen entry
 // (`aria-activedescendant`); the arrows choose, Enter runs, Escape closes. Part of the menus' script.
 import { cn } from "cn";
-import { CornerDownLeft, FileDiff, Moon, Pin, PinOff, Plus, Search, Settings, SquarePen, Sun } from "lucide-react";
+import {
+  CircleDot,
+  CornerDownLeft,
+  FileDiff,
+  Moon,
+  Pin,
+  PinOff,
+  Plus,
+  Search,
+  Settings,
+  SquarePen,
+  Sun,
+} from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog";
 import type { Project, Thread } from "../host/contract.ts";
@@ -377,6 +389,15 @@ export function Palette({
         end: withCommand("⇧ O"),
         then: "composer",
         run: () => newThread(project.id),
+      });
+    if (project)
+      commands.push({
+        key: "issues",
+        label: "Issues",
+        icon: <CircleDot />,
+        end: project.name,
+        then: "none",
+        run: () => show({ kind: "menu", search: false, issues: project.id }),
       });
     commands.push(
       { key: "project", label: "New project", icon: <Plus />, then: "none", run: () => openPage("/projects/new") },

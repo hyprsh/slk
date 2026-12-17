@@ -7,7 +7,7 @@ import { address, jumpedFrom, leave, stay } from "./address.ts";
 import { session } from "./client.ts";
 import { Connection } from "./connection.tsx";
 import { IconButton, QuietButton } from "./controls.tsx";
-import { Header, logoButton, logoClass, moreClass } from "./header.tsx";
+import { Branch, Header, logoButton, logoClass, moreClass } from "./header.tsx";
 import { Logo } from "./logo.tsx";
 import { Mark } from "./mark.tsx";
 import { useMenus } from "./menus.ts";
@@ -132,24 +132,28 @@ function ProjectChoice({ sync, project }: { sync: Sync; project: Project }) {
     </QuietButton>
   );
 }
-const projectClass = "max-w-[72%] min-w-0 gap-[9px] px-[10px] py-[5px] text-[13px] leading-[1.5] font-medium";
+const projectClass = "max-w-[72%] min-w-0 shrink gap-[9px] px-[10px] py-[5px] text-[13px] leading-[1.5] font-medium";
 
 /** The thread's title in the header, which lists the thread's prompts. On the phone, under its project's name. */
 function Title({
   thread,
   project,
+  branch,
   opened,
   reader,
 }: {
   thread: Thread;
   project: string;
+  branch: string | null;
   opened: OpenThread | undefined;
   reader: Reader;
 }) {
   const { menus, button, ...handover } = useMenus();
   const title = (
     <>
-      <small className="hidden max-w-full truncate text-[11.5px] leading-[1.25] text-mut phone:block">{project}</small>
+      <small className="hidden max-w-full truncate text-[11.5px] leading-[1.25] text-mut phone:block">
+        {project} {branch !== null && <Branch name={branch} />}
+      </small>
       <span className="flex max-w-full min-w-0 items-center gap-[6px] phone:gap-[4px]">
         <strong className="truncate font-[550] phone:text-[14.5px] phone:leading-[1.25] phone:font-[560]">
           {thread.title || "New thread"}
@@ -239,12 +243,13 @@ function Document({
 
 /**
  * The addresses that name what the frame shows: a thread, the start of a new thread in a project, or a page of the
- * main column: Settings, a new project, or a project's settings.
+ * main column: Settings, a new project, a project's settings, or an issue of a project.
  */
 const threadAt = /^\/thread\/([^/]+)\/?$/;
 const startAt = /^\/project\/([^/]+)\/new\/?$/;
-const pageAt = /^\/(?:(settings)|(projects\/new)|project\/([^/]+)\/settings)\/?$/;
+const pageAt = /^\/(?:(settings)|(projects\/new)|project\/([^/]+)\/(?:settings|issue\/(\d+)))\/?$/;
 const titles = { settings: "Settings", "new-project": "New project", project: "Project settings" };
+const titleOf = (page: Page) => (page.kind === "issue" ? `Issue #${page.number}` : titles[page.kind]);
 
 /**
  * What the start address shows: the first thread of the inbox that needs its user, else the thread that was last
@@ -284,7 +289,9 @@ function current(
       thread: undefined,
       missing,
       page: named
-        ? { kind: "project", project: named }
+        ? page[4]
+          ? { kind: "issue", project: named, number: Number(page[4]) }
+          : { kind: "project", project: named }
         : missing
           ? undefined
           : { kind: page[1] ? "settings" : "new-project" },
@@ -347,9 +354,23 @@ function Shell({ sync }: { sync: Sync }) {
     return () => sync.close(id);
   }, [sync, id]);
   const opened = open !== undefined && open.id === id ? open.thread : undefined;
+  // A thread that does not work in its project's folder, as one in a worktree, has its branch named in the header. The
+  // agent may have changed it with a reply.
+  const apart = thread !== undefined && thread.folder !== project?.folder;
+  const state = thread?.state;
+  const [tree, setTree] = useState<{ id: string; branch: string | null }>();
+  useEffect(() => {
+    if (!apart || id === undefined || status !== "connected") return;
+    sync.branch(id).then(
+      (branch) => setTree({ id, branch }),
+      () => {},
+    );
+  }, [sync, status, id, apart, state]);
+  const branch = apart && tree?.id === id ? tree!.branch : null;
   const hasDiffs = useSyncExternalStore(opened?.subscribe ?? noSubscribe, () => hasDiffsOf(opened?.get().view));
   const hasThread = thread !== undefined && !page;
-  const onPage = page !== undefined;
+  // An issue is reached from the list, as a thread is, and the list is the way back.
+  const onPage = page !== undefined && page.kind !== "issue";
   const homeId = home?.id;
   useEffect(() => {
     railContext.set({ hasThread, hasDiffs, page: onPage, homeId });
@@ -410,18 +431,28 @@ function Shell({ sync }: { sync: Sync }) {
               <Header
                 logo={<LogoMenu sync={sync} current={thread?.id} frame={home} />}
                 back={
-                  page
+                  onPage
                     ? { label: "Back", go: leave }
                     : from && { label: `Back to ${from.title || "New thread"}`, go: () => history.back() }
                 }
                 // The design names the project of a new thread under the composer, and not here.
-                project={thread || missing || page?.kind === "project" ? project : undefined}
+                project={thread || missing || (page && "project" in page) ? project : undefined}
+                branch={branch}
                 title={
                   thread ? (
-                    <Title thread={thread} project={project.name} opened={opened} reader={reader} />
+                    <Title thread={thread} project={project.name} branch={branch} opened={opened} reader={reader} />
                   ) : (
                     !missing && (
-                      <strong className="truncate font-[550]">{page ? titles[page.kind] : "New thread"}</strong>
+                      <span className="flex min-w-0 flex-col items-center">
+                        {page?.kind === "issue" && (
+                          <small className="hidden max-w-full truncate text-[11.5px] leading-[1.25] text-mut phone:block">
+                            {project.name}
+                          </small>
+                        )}
+                        <strong className="max-w-full truncate font-[550]">
+                          {page ? titleOf(page) : "New thread"}
+                        </strong>
+                      </span>
                     )
                   )
                 }
@@ -434,7 +465,7 @@ function Shell({ sync }: { sync: Sync }) {
                 <main className="@container min-h-0 flex-1">
                   {page ? (
                     // Each address is a page of its own: a form begins anew.
-                    <MainPage key={path} sync={sync} page={page} title={titles[page.kind]} />
+                    <MainPage key={path} sync={sync} page={page} title={titleOf(page)} />
                   ) : thread ? (
                     <Document
                       sync={sync}
@@ -475,15 +506,8 @@ function Shell({ sync }: { sync: Sync }) {
                       thread={thread}
                       opened={opened}
                       reader={reader}
+                      choice={<ProjectChoice sync={sync} project={project} />}
                     />
-                  )}
-                  {!thread && (
-                    <>
-                      <ProjectChoice sync={sync} project={project} />
-                      <p className="mt-1 max-w-[85%] truncate font-mono text-[11.5px] leading-[15px] text-mut">
-                        {project.folder}
-                      </p>
-                    </>
                   )}
                 </div>
               )}
@@ -498,7 +522,12 @@ function Shell({ sync }: { sync: Sync }) {
         <Connection
           status={status}
           pill
-          className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+14px)] text-center"
+          // Over the foot of an issue's page.
+          className={`pointer-events-none fixed inset-x-0 text-center ${
+            page?.kind === "issue"
+              ? "bottom-[calc(env(safe-area-inset-bottom)+72px)]"
+              : "bottom-[calc(env(safe-area-inset-bottom)+14px)]"
+          }`}
         />
       )}
     </>

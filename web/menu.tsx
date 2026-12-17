@@ -5,6 +5,7 @@
 import { cn } from "cn";
 import {
   Check,
+  CircleDot,
   Command,
   Ellipsis,
   FileDiff,
@@ -48,6 +49,7 @@ import { type Prompt, promptsOf } from "./transcript.ts";
 export { Navigation } from "./navigation.tsx";
 export { PageView } from "./pages.tsx";
 export { PhoneThreads } from "./phone.tsx";
+export { Where } from "./where.tsx";
 export { Workspace } from "./workspace.tsx";
 
 const noPrompts: readonly Prompt[] = [];
@@ -455,6 +457,18 @@ export function Menu({
           </Item>
         )}
         {/* A deleted project is kept for its threads, and changes no more. */}
+        {!project.deleted && (
+          <Item
+            className={itemClass}
+            onClick={() => {
+              then.current = "none";
+              show({ kind: "menu", search: false, issues: project.id });
+            }}
+          >
+            <CircleDot />
+            Issues
+          </Item>
+        )}
         {!project.deleted && (
           <Item
             className={itemClass}

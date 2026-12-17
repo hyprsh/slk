@@ -600,7 +600,10 @@ export function connect(options: SyncOptions) {
     updateProject: (id: string, change: { name?: string; folder?: string; allowAll?: boolean; disallow?: string[] }) =>
       call("updateProject", { ...change, id }),
     deleteProject: (id: string) => call("deleteProject", { id }),
-    createThread: (input: { project: string; model: Model; effort: Effort }) => call("createThread", input),
+    createThread: (input: Calls["createThread"]["args"]) => call("createThread", input),
+    /** The worktree a new thread would get for a prompt, and the open issues of a project (web/where.tsx, web/issues.ts). */
+    worktree: (project: string, prompt: string) => call("worktree", { project, prompt }),
+    issues: (project: string) => call("issues", { project }),
     updateThread: (
       id: string,
       change: {

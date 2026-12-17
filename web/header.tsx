@@ -3,7 +3,7 @@
 // and the menu. On the phone (web/side.ts): leading `< [● N]` back-to-Hub button (or `< Back` on sub-pages), centered
 // project over title, trailing quiet Changes button when diffs exist, and `…`. Beside the Duo's native vertical rail
 // (`rail`), all horizontal header buttons hide so only the quiet centered title remains (Apple Duo HIG).
-import { ArrowLeft, ChevronDown, ChevronLeft, FileDiff } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronLeft, FileDiff, GitBranch } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
 import type { Project } from "../host/contract.ts";
 import { IconButton } from "./controls.tsx";
@@ -16,6 +16,16 @@ function Count({ dot, children }: { dot: string; children: number }) {
     <span className="flex items-center gap-[6px]">
       <span className={`size-[6.5px] shrink-0 rounded-full ${dot}`} />
       {children}
+    </span>
+  );
+}
+
+/** The branch of a thread that does not work in its project's folder, after the project's name: that of its worktree. */
+export function Branch({ name }: { name: string }) {
+  return (
+    <span title={`On ${name}, not in the project's folder`} className="font-mono text-[0.92em]">
+      <GitBranch aria-label="Branch" className="mr-[3px] inline size-[12px] align-[-1.5px]" />
+      {name}
     </span>
   );
 }
@@ -69,6 +79,7 @@ export function Header({
   logo,
   back,
   project,
+  branch,
   title,
   panel,
   hasDiffs,
@@ -82,6 +93,8 @@ export function Header({
   back: { label: string; go: () => void } | undefined;
   /** The project that is named before the title, if one is. */
   project: Project | undefined;
+  /** The branch of the thread's worktree, if it works in one. */
+  branch: string | null;
   /** The title of the thread that is open: the button that lists its prompts. Or what stands in its place. */
   title: ReactNode;
   /** Whether there is something the side panel could show: a thread. */
@@ -115,9 +128,14 @@ export function Header({
         {project && (
           <span
             title={project.folder}
-            className={`max-w-[36%] truncate text-mut ${title ? "max-[810px]:hidden phone:hidden" : ""}`}
+            className={`max-w-[18vw] shrink-0 truncate text-mut ${title ? "max-[810px]:hidden phone:hidden" : ""}`}
           >
             {project.name}
+          </span>
+        )}
+        {branch !== null && (
+          <span className="max-w-[22vw] shrink-0 truncate text-mut max-[810px]:hidden phone:hidden">
+            <Branch name={branch} />
           </span>
         )}
         {project && title && <span className="text-mut opacity-45 max-[810px]:hidden phone:hidden">/</span>}

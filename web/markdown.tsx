@@ -133,7 +133,7 @@ function Link({ href, title, children }: ComponentProps<"a">) {
 /**
  * An image of a reply. One of the web is a link to it, because loading it would tell its server what the address
  * carries. Any other is a path, of a picture in the thread's folder, which the host serves (`/api/file`):
- * its description where the host has none to show.
+ * its description where the host has none to show, or where there is no thread, as in an issue's text.
  */
 /** Where the host serves a picture of the thread's folder. */
 const fileOf = (thread: string, path: string) => `/api/file?thread=${thread}&path=${encodeURIComponent(path)}`;
@@ -148,7 +148,7 @@ function Picture({ src, alt, title }: ComponentProps<"img">) {
     <a href={src} title={title} target="_blank" rel="noreferrer noopener">
       {text}
     </a>
-  ) : src && src !== missing ? (
+  ) : thread && src && src !== missing ? (
     <img
       src={fileOf(thread, src)}
       alt={alt}
@@ -205,6 +205,7 @@ function Paragraph({ children }: { children?: ReactNode }) {
     (kid): kid is ReactElement<ComponentProps<"img">> => isValidElement(kid) && kid.type === Picture,
   );
   const gallery =
+    thread !== "" &&
     shown.length > 1 &&
     shown.every(({ props }) => props.src && !ofWeb(props.src)) &&
     kids.every(

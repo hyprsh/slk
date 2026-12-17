@@ -11,6 +11,7 @@ import {
   type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -19,14 +20,14 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { Effort, ModelChoice, Project, Thread } from "../host/contract.ts";
-import { go } from "./address.ts";
+import { begun, go } from "./address.ts";
 import { Connection } from "./connection.tsx";
-import { IconButton, QuietButton, RoundButton } from "./controls.tsx";
+import { IconButton, placeClass, QuietButton, RoundButton } from "./controls.tsx";
 import type { Attached } from "./attach.tsx";
 import type { Handle } from "./completion.tsx";
 import { useMenus } from "./menus.ts";
 import type { Reader } from "./reader.ts";
-import { Lost, type OpenThread, questionsOf, queueOf, type Status, type Sync } from "./sync.ts";
+import { createStore, Lost, type OpenThread, questionsOf, queueOf, type Status, type Sync } from "./sync.ts";
 
 /** The efforts, least first, as the list and the button name them. */
 const efforts: Record<Effort, string> = {
@@ -69,7 +70,7 @@ function keep(key: string, text: string) {
   }
 }
 
-/** A model and an effort, as a new thread's composer has them chosen. */
+/** A model and an effort, as they are chosen for a thread that is started, in place of Settings' default. */
 type Asks = { provider: string; id: string; effort: Effort };
 
 /** Where the text of a field is kept: one for each thread, and one for the thread that is started in a project. */
@@ -83,6 +84,36 @@ const draftOf = (subject: string) => `slk-draft:${subject}`;
 type LostPrompt = { key: string; text: string; files: string[] };
 const lostOf = (subject: string) => `slk-lost:${subject}`;
 const lostAt = (subject: string) => JSON.parse(kept(lostOf(subject)) ?? "null") as LostPrompt | null;
+
+/**
+ * The threads that are started, by their subjects (`project:1`): what one is asked with, whether it gets a worktree of
+ * its own, and whether it is being created. Kept apart from the composer, which is gone while a page is shown: a worktree can take longer.
+ */
+type Start = { asks?: Asks; own?: boolean; creating?: boolean };
+const starts = createStore<Readonly<Record<string, Start>>>({});
+const setStart = (subject: string, start: Start) => starts.set({ ...starts.get(), [subject]: start });
+const creating = (subject: string) => starts.get()[subject]?.creating === true;
+/** What went wrong `at` a subject, until the next key. Kept here for the same reason. */
+const problems = createStore<{ at: string; text: string } | undefined>(undefined);
+/**
+ * The composer on the screen, if there is one: what its field belongs to, and its text. A prompt goes on being sent
+ * after the composer it was sent from is gone, and what comes back of it is for this one.
+ */
+let here:
+  { subject: string; drafts: ReturnType<typeof createDrafts>; text(): string; show(text: string): void } | undefined;
+/** The prompt that is being sent, after which the next one goes: one with files waits for them to be posted. */
+let lastSent: Promise<unknown> | undefined;
+/** Waits until there is a connection again, or there will be none, as after a sign-out. */
+const reconnected = ({ status }: Sync) =>
+  new Promise<void>((resolve) => {
+    const look = () => {
+      if (status.get() === "connecting") return;
+      stop();
+      resolve();
+    };
+    const stop = status.subscribe(look);
+    look();
+  });
 
 /**
  * Keeps what is typed at the place it is turned to, a moment after the last key: writing the whole text for every key
@@ -269,6 +300,7 @@ const rowButton = "size-[27px] [&_svg:not([class*='size-'])]:size-[14px]";
 /**
  * The composer of a thread, or of the thread that is started in `project` when there is none. `opened` is the
  * thread's copy, whose view holds the queue, and `reader` what the thread's document tells of the reader's place.
+ * `choice` chooses the project of the thread that is started.
  */
 export default function Composer({
   sync,
@@ -277,6 +309,7 @@ export default function Composer({
   thread,
   opened,
   reader,
+  choice,
 }: {
   sync: Sync;
   status: Status;
@@ -284,6 +317,7 @@ export default function Composer({
   thread: Thread | undefined;
   opened: OpenThread | undefined;
   reader: Reader;
+  choice: ReactNode;
 }) {
   useKeyboard();
   const models = useSyncExternalStore(sync.models.subscribe, sync.models.get);
@@ -296,29 +330,25 @@ export default function Composer({
   const [fill, setFill] = useState<ReturnType<typeof fillOf>>("empty");
   /** What the field belongs to: a thread, or the thread that is started in a project. */
   const subject = thread ? `thread:${thread.id}` : `project:${project.id}`;
-  /**
-   * The same, as it is now, for what goes on after the frame has turned to something else: a prompt that is being
-   * sent. Nothing once the composer is gone.
-   */
-  const shown = useRef(subject);
   /** The follow-up whose text the field holds, to change it. */
   const [editing, setEditing] = useState<number>();
-  /** What went wrong `at` a subject, until the next key. */
-  const [problem, setProblem] = useState<{ at: string; text: string }>();
+  const problem = useSyncExternalStore(problems.subscribe, problems.get);
   const note = problem?.at === subject ? problem.text : undefined;
   /**
-   * Whether a thread is being started: created, and then sent the field's text. The field is `start`'s meanwhile,
-   * and takes no key, as while a follow-up is saved: what was typed then would be lost with what the host answers.
+   * The thread that is started here. While it is created the field holds its prompt and takes no key, as while a
+   * follow-up is saved: what was typed then would be lost with what the host answers.
    */
-  const started = useRef(false);
+  const {
+    asks: chosen,
+    own = false,
+    creating: starting = false,
+  }: Start = useSyncExternalStore(starts.subscribe, starts.get)[subject] ?? {};
   const saving = useRef(false);
   /** The thread whose draft may hold a prompt that the host has, until the host has said so: nothing of it is sent. */
   const unsure = useRef<string>(undefined);
-  const [starting, setStarting] = useState(false);
   /** Counts the times the field turned to a follow-up or away from one: what a save that returns late is of. */
   const turns = useRef(0);
-  /** What was chosen for the thread that is started here, in place of Settings' default. */
-  const [chosen, setChosen] = useState<Asks>();
+  const { menus } = useMenus();
   const settings = useSyncExternalStore(sync.settings.subscribe, sync.settings.get);
   /** The question that the text in the field was begun for, while one waited. */
   const answering = useRef<number>(undefined);
@@ -328,8 +358,6 @@ export default function Composer({
   /** The same, once it was asked for, and the files that are being added, which a prompt waits for. */
   const script = useRef<Promise<Script>>(undefined);
   const adds = useRef<Promise<unknown>>(undefined);
-  /** The prompt that is being sent, after which the next one goes: one with files waits for them to be posted. */
-  const order = useRef<Promise<unknown>>(undefined);
   const load = () => (script.current ??= attachments().then((loaded) => (setAttach(loaded), loaded)));
   const picker = useRef<HTMLInputElement>(null);
   /** Where the files the field is sent with are: its draft's, or the follow-up's that is edited. */
@@ -338,7 +366,7 @@ export default function Composer({
   /** Attaches files, a picker's, pasted or dropped, to what the field is sent with. */
   function adding(list: File[]) {
     // Not while a follow-up is saved or a thread is started, which have taken their files.
-    if (list.length > 0 && !saving.current && !started.current)
+    if (list.length > 0 && !saving.current && !creating(subject))
       adds.current = load().then((loaded) => loaded.add(place, list));
   }
   /** Colours what the field's text names, and completes it: once there is a `/` or an `@`, which loads the script. */
@@ -359,22 +387,24 @@ export default function Composer({
   }
   /** Says what went wrong at a subject. */
   const failed = (at: string) => (error: unknown) =>
-    setProblem({ at, text: error instanceof Error ? error.message : String(error) });
+    problems.set({ at, text: error instanceof Error ? error.message : String(error) });
 
+  useLayoutEffect(() => {
+    here = { subject, drafts, text: () => textOf(field.current!), show };
+    return () => {
+      here = undefined;
+    };
+  });
   // The field holds the draft of what it belongs to. Before the paint, so that no other text is seen in it.
   useLayoutEffect(() => {
-    shown.current = subject;
-    const draft = drafts.turn(draftOf(subject));
-    // Not while a thread is being started from this field: `start` goes on with the field as it is.
-    if (!started.current) {
-      put(field.current!, draft);
-      setFill(fillOf(field.current!));
-      named();
-    }
+    put(field.current!, drafts.turn(draftOf(subject)));
+    setFill(fillOf(field.current!));
+    named();
     setEditing(undefined);
     turns.current += 1;
     answering.current = undefined;
-    setProblem((problem) => (problem?.at === subject ? problem : undefined));
+    // Why a thread could not be started is said where it was to be, whenever its user is back there.
+    if (problems.get()?.at.startsWith("thread:") && problems.get()?.at !== subject) problems.set(undefined);
     if (kept(`slk-attached:${subject}`)) load().catch(() => {});
     // Where a thread is started, the keyboard is in the field, as in the design, unless it is somewhere already. Not
     // on a touch device, where that would bring up the on-screen keyboard.
@@ -383,15 +413,27 @@ export default function Composer({
     }
     return () => {
       drafts.flush();
-      shown.current = "";
     };
   }, [subject, drafts]);
+  // A prompt that the thread is to begin with, as one for an issue: in front of what was typed here before, in place of
+  // another that was left as it is, and not a second time.
+  const prompt = useSyncExternalStore(begun.subscribe, begun.get);
+  const begin = useEffectEvent(() => {
+    if (prompt === undefined || subject !== `project:${prompt.project}` || starting) return;
+    begun.set(undefined);
+    const typed = textOf(field.current!).trim();
+    if (!touch.matches) field.current!.focus();
+    if (typed.startsWith(prompt.prompt)) return;
+    show(typed === "" || prompt.others.includes(typed) ? prompt.prompt : `${prompt.prompt}\n\n${typed}`);
+    drafts.touch();
+  });
+  useEffect(() => begin(), [prompt, subject, starting]);
   // The field takes no key while a thread is started or a follow-up is saved, and what was typed last is kept when
   // the page goes away.
   useEffect(() => {
     const element = field.current!;
     const held = (event: Event) => {
-      if (started.current || saving.current) event.preventDefault();
+      if ((here && creating(here.subject)) || saving.current) event.preventDefault();
     };
     element.addEventListener("beforeinput", held);
     addEventListener("pagehide", drafts.flush);
@@ -413,8 +455,8 @@ export default function Composer({
     if (!next) return;
     const asks = { provider: next.provider, id: next.id, effort: nearest(next, picked.effort ?? wanted) };
     // For the thread that is started here: a thread's own choice is its row's.
-    if (!thread) setChosen(asks);
-    setProblem(undefined);
+    if (!thread) setStart(subject, { asks, own, creating: starting });
+    if (problems.get()?.at === subject) problems.set(undefined);
     if (thread) {
       const { effort, ...model } = asks;
       sync.updateThread(thread.id, { model, effort }).catch(failed(subject));
@@ -438,7 +480,7 @@ export default function Composer({
     drafts.turn(undefined);
     turns.current += 1;
     setEditing(id);
-    setProblem(undefined);
+    if (problems.get()?.at === subject) problems.set(undefined);
     field.current!.focus();
     show(text);
   }
@@ -451,7 +493,7 @@ export default function Composer({
     put(field.current!, drafts.turn(draftOf(subject)));
     setFill(fillOf(field.current!));
     named();
-    setProblem({ at: subject, text: "The follow-up you were editing is no longer queued." });
+    problems.set({ at: subject, text: "The follow-up you were editing is no longer queued." });
   }, [gone, subject, drafts]);
 
   /**
@@ -461,24 +503,24 @@ export default function Composer({
    */
   function giveBack(at: string, text: string) {
     const before = (since: string) => (/\S/.test(since) ? `${text}\n${since}` : text);
-    if (shown.current !== at || !drafts.turned()) return keep(draftOf(at), before(kept(draftOf(at)) ?? ""));
-    show(before(textOf(field.current!)));
-    drafts.touch();
+    if (here?.subject !== at || !here.drafts.turned()) return keep(draftOf(at), before(kept(draftOf(at)) ?? ""));
+    here.show(before(here.text()));
+    here.drafts.touch();
   }
   /**
    * Takes a prompt that the host has after all out of the draft of `at`, where `giveBack` put it, and leaves the lines
    * before and after it. One that was changed there stays: it is another prompt now.
    */
   function takeBack(at: string, lost: LostPrompt) {
-    const inField = shown.current === at && drafts.turned();
-    const draft = `\n${inField ? textOf(field.current!) : (kept(draftOf(at)) ?? "")}\n`;
+    const shown = here?.subject === at && here.drafts.turned() ? here : undefined;
+    const draft = `\n${shown ? shown.text() : (kept(draftOf(at)) ?? "")}\n`;
     const start = draft.indexOf(`\n${lost.text}\n`);
     if (start < 0) return;
     const [before, after] = [draft.slice(1, start), draft.slice(start + lost.text.length + 2, -1)];
     const rest = before && after ? `${before}\n${after}` : before || after;
-    if (inField) show(rest);
+    shown?.show(rest);
     keep(draftOf(at), rest);
-    setProblem((problem) => (problem?.at === at ? undefined : problem));
+    if (problems.get()?.at === at) problems.set(undefined);
     if (lost.files.length > 0) void load().then((loaded) => loaded.remove(at, lost.files));
   }
   /** Asks whether the host has the prompt of this thread whose answer was lost, if there is one. */
@@ -520,13 +562,12 @@ export default function Composer({
   }
   /**
    * Sends a text to a thread with the files of the draft `from`, once those being added are there, and gives both back
-   * if the host refuses them. The view goes to the thread's end.
+   * if the host refuses them.
    */
   async function send(to: string, text: string, from = `thread:${to}`) {
-    reader.toEnd();
-    const before = order.current;
+    const before = lastSent;
     const sending = Promise.withResolvers<void>();
-    order.current = sending.promise;
+    lastSent = sending.promise;
     let sent = noFiles;
     let key: string = crypto.randomUUID();
     try {
@@ -551,44 +592,50 @@ export default function Composer({
     sending.resolve();
   }
   /**
-   * Starts a thread with the field's text: creates it with the model and the effort that are chosen, shows it, and
-   * sends. When the thread cannot be created, the text is back where it was; when it cannot be sent, the thread is
-   * there, with the text in its field. Until the prompt is on its way the text is kept as a draft, of the start and
-   * then of the thread: a page that is closed meanwhile has it.
+   * Starts a thread with the field's text: creates it with the model and the effort that are chosen, shows it if its
+   * start is still what is shown, and sends. The text stays in the field, and in the draft, until there is the thread:
+   * a worktree can take seconds, or not be made at all. When it cannot be sent, the thread is there, with the text in
+   * its field. An answer that was lost with the connection is asked for again under the same key.
    */
   async function start(text: string) {
     if (!model || !effort) return;
-    started.current = true;
-    setStarting(true);
-    // Where the field is at the end: at the start it was sent from, or at the thread that was started.
-    let home = subject;
     drafts.flush();
-    show("");
-    try {
-      const created = await sync.createThread({
-        project: project.id,
-        model: { provider: model.provider, id: model.id },
-        effort,
-      });
-      // The host's lists may have turned the frame to the new thread already; it goes there in any case. The next
-      // thread starts with Settings' default again.
-      home = `thread:${created.id}`;
-      setChosen(undefined);
-      keep(draftOf(home), text);
-      keep(draftOf(subject), "");
-      go(`/thread/${created.id}`);
-      const sent = send(created.id, text, subject);
-      keep(draftOf(home), "");
-      await sent;
-    } catch (error) {
-      failed(subject)(error);
-      keep(draftOf(subject), "");
-      giveBack(subject, text);
+    if (problems.get()?.at === subject) problems.set(undefined);
+    setStart(subject, { asks: chosen, own, creating: true });
+    const input = {
+      project: project.id,
+      model: { provider: model.provider, id: model.id },
+      effort,
+      worktree: own ? text : undefined,
+      key: crypto.randomUUID(),
+    };
+    let created: Thread | undefined;
+    while (!created) {
+      try {
+        created = await sync.createThread(input);
+      } catch (error) {
+        if (!(error instanceof Lost)) {
+          setStart(subject, { asks: chosen, own });
+          // Who signed out meanwhile is not told: the prompt is in the field for whoever signs in.
+          return sync.status.get() === "closed" ? undefined : failed(subject)(error);
+        }
+        await reconnected(sync);
+      }
     }
-    started.current = false;
-    setStarting(false);
-    // The frame turned to something else meanwhile, and left the field as it was: it holds that one's draft now.
-    if (shown.current !== home) show(drafts.turn(draftOf(shown.current)));
+    // The next thread starts with Settings' default again, in the project's folder.
+    setStart(subject, {});
+    const home = `thread:${created.id}`;
+    keep(draftOf(home), text);
+    keep(draftOf(subject), "");
+    // The host's lists may have turned the frame to the new thread already. Where another prompt waits for the field
+    // (`begin`), that is what its user is here for.
+    if (here?.subject === subject && begun.get()?.project === project.id) here.show("");
+    else if (here?.subject === subject || here?.subject === home) {
+      reader.toEnd();
+      go(`/thread/${created.id}`);
+    }
+    void send(created.id, text, subject);
+    keep(draftOf(home), "");
   }
   async function save(id: number, text: string) {
     const turn = turns.current;
@@ -613,7 +660,7 @@ export default function Composer({
   /** What Enter and the button do with a text: nothing while it cannot be sent, so that it stays in the field. */
   function submit() {
     const text = textOf(field.current!).trimEnd();
-    if (text.trim() === "" || offline || started.current || saving.current || unsure.current === subject) return;
+    if (text.trim() === "" || offline || starting || saving.current || unsure.current === subject) return;
     if (editing !== undefined) return void save(editing, text);
     // While a question waits, what is sent answers it, and is no follow-up: the question that waited first when the
     // text was begun. The host refuses the text when that one was answered meanwhile, and does not take it for another.
@@ -626,16 +673,21 @@ export default function Composer({
     keep(draftOf(subject), "");
     answering.current = undefined;
     if (question !== undefined) void reply(thread.id, question, text);
-    else void send(thread.id, text);
+    else {
+      reader.toEnd();
+      void send(thread.id, text);
+    }
   }
   function typed(event: FormEvent) {
+    // What is pasted, completed or written by an input method gets past the lock (`held`): it is taken out again.
+    if (starting) return show(kept(draftOf(subject)) ?? "");
     // React is asked for nothing while nothing changes that it draws: a key is the browser's work alone.
     const next = fillOf(field.current!);
     if (next !== fill) setFill(next);
     // The question that a text begun now answers, until the field is empty again.
     if (next === "empty") answering.current = undefined;
     else answering.current ??= asking ? questions[0] : undefined;
-    if (problem) setProblem(undefined);
+    if (problem?.at === subject) problems.set(undefined);
     drafts.touch();
     // What an input method writes is looked at once it is committed, at the end of its composition.
     if (!(event.nativeEvent as InputEvent).isComposing) named();
@@ -692,7 +744,7 @@ export default function Composer({
     <div
       // Full composer width on desktop, compact phone margins in narrow frames.
       className={`mx-auto w-[min(712px,100%-2*clamp(24px,6cqw,78px))] pt-[10px] @phone:w-[calc(100%-24px)] @phone:pt-[6px] @phone:pb-[calc(env(safe-area-inset-bottom)+10px)]! ${
-        thread ? "pb-[clamp(18px,3.5vh,44px)] [@media(max-height:730px)]:pb-[15px]" : "pb-[10px]"
+        thread ? "pb-[clamp(18px,3.5vh,44px)] [@media(max-height:730px)]:pb-[15px]" : ""
       }`}
     >
       {queue.length > 0 && (
@@ -866,6 +918,27 @@ export default function Composer({
           </RoundButton>
         </div>
       </div>
+      {!thread && (
+        <div className="mt-[10px] flex flex-col items-center">
+          {menus ? (
+            <menus.Where
+              sync={sync}
+              project={project}
+              field={field}
+              own={own}
+              choose={(own) => setStart(subject, { asks: chosen, own })}
+              creating={starting}
+              choice={choice}
+            />
+          ) : (
+            // As it is there (web/where.tsx), so that nothing moves but to the side.
+            <>
+              {choice}
+              <p className={placeClass}>{project.folder}</p>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -27,7 +27,9 @@ const sync = 6000;
 // And by the 2,001 bytes #20's rich content added: the definitions given to every block, the walk that finds
 // paths, threads and entities, a reply's ticks, and the loaders of its five scripts.
 // And to 64,800: the 1,000 bytes above had been used up, and #56's keys of lost prompts added 250.
-const afterFirstPaint = 64_800;
+// And by the 983 bytes #40's worktrees and #44's issues added: where a thread works and its start, which goes on
+// while its composer is gone, the branch in the header, and the Markdown as a script that an issue's page shares.
+const afterFirstPaint = 65_800;
 /** The budget of the executable, in bytes (docs/architecture.md, Budgets: 80 MB, decimal). */
 const binary = 80_000_000;
 
@@ -81,6 +83,7 @@ test(`the first paint needs at most ${firstPaint} bytes of JavaScript`, () => {
     "changes",
     "attach",
     "settings",
+    "issue",
     "kept",
     "references",
     "completion",
@@ -98,7 +101,9 @@ test(`the thread's document and the composer need at most ${afterFirstPaint} byt
   const composer = withImports(script("composer")).difference(firstPaintScripts);
   // The composer is its own script and little else: no editor, and the list of models comes with the menus.
   expect(sent(composer)).toBeGreaterThan(2000);
-  expect(sent(composer)).toBeLessThanOrEqual(7000);
+  // Raised from 7,000 by the 442 bytes #40's worktrees added: where a thread works, and a start that goes on while
+  // its composer is gone.
+  expect(sent(composer)).toBeLessThanOrEqual(7450);
   const scripts = withImports(script("thread")).difference(firstPaintScripts).union(composer);
   expect(sent(scripts)).toBeGreaterThan(10_000);
   expect(sent(scripts)).toBeLessThanOrEqual(afterFirstPaint);
@@ -157,6 +162,13 @@ test(`the thread's document and the composer need at most ${afterFirstPaint} byt
     .difference(withImports(script("menu")));
   expect(settings).toEqual(new Set([script("settings")]));
   expect(sent(settings)).toBeLessThanOrEqual(8000);
+  // So is an issue's page, with the first issue that is opened.
+  const issue = withImports(script("issue"))
+    .difference(scripts)
+    .difference(firstPaintScripts)
+    .difference(withImports(script("menu")));
+  expect(issue).toEqual(new Set([script("issue")]));
+  expect(sent(issue)).toBeLessThanOrEqual(3500);
   // What the device keeps of the host's state is loaded after the first paint, and is small.
   const kept = withImports(script("kept")).difference(firstPaintScripts);
   expect(kept).toEqual(new Set([script("kept")]));

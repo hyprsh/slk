@@ -1,6 +1,6 @@
 // What the design's menus share: an entry and the look of a menu. Part of the menus' script (web/menus.ts).
 import { cn } from "cn";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { DropdownMenuItem } from "@/ui/dropdown-menu";
 
 /** An entry of a menu of the design: an icon, then its text. */
@@ -22,3 +22,16 @@ export const popup =
 
 /** What a menu is given when it takes its button's place: whether the button was pressed, and whether the keyboard was at it. */
 export type Handover = { defaultOpen: boolean; autoFocus: boolean };
+
+/** What a list says that has nothing to list. */
+export function Zero({ icon, text, children }: { icon?: ReactNode; text: string; children?: ReactNode }) {
+  return (
+    <div className="mt-[28px] flex flex-col items-center gap-[9px] py-[28px] text-center text-[13px] text-mut [&>svg]:size-[22px] [&>svg]:text-hint">
+      {icon}
+      <span>{text}</span>
+      {children}
+    </div>
+  );
+}
+/** The button under it. */
+export const zeroButton = "gap-[6px] px-[10px] py-[6px] text-[12px] font-[470] text-fg [&_svg]:size-[14px]";

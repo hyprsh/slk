@@ -167,11 +167,11 @@ test("the project's settings page changes the project, and says when its name or
   await page.getByRole("heading", { name: "Start a thread" }).waitFor();
   expect(engine.projects().map((project) => project.name)).toEqual(["One", "Two"]);
 
-  // By the keyboard: Enter opens the menu at its first entry, the fourth is the project's, and Enter opens that.
+  // By the keyboard: Enter opens the menu at its first entry, the fifth is the project's, and Enter opens that.
   await more.focus();
   await page.keyboard.press("Enter");
   await focused(page.getByRole("menuitem", { name: /^Commands/ }));
-  for (const name of ["Search threads", "New thread", "Project settings"]) {
+  for (const name of ["Search threads", "New thread", "Issues", "Project settings"]) {
     await page.keyboard.press("ArrowDown");
     await focused(page.getByRole("menuitem", { name }));
   }

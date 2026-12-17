@@ -31,17 +31,19 @@ import type { Project, Thread } from "../host/contract.ts";
 import { inbox, needs } from "../host/inbox.ts";
 import { IconButton } from "./controls.tsx";
 import { Item, popup } from "./entries.tsx";
+import { Issues } from "./issue-list.tsx";
+import { listOf } from "./issues.ts";
 import { Logo } from "./logo.tsx";
 import { Mark } from "./mark.tsx";
-import { hide, newThread, openPage, openThread, paneSearch, show } from "./navigate.ts";
+import { hide, issueOf, newThread, openPage, openThread, paneIssues, paneSearch, show } from "./navigate.ts";
 import { setPanel } from "./side.ts";
 import type { Sync } from "./sync.ts";
 import { ago, finds, inboxGroups, reason } from "./threads.ts";
 
 /** What the Hub lists: the inbox, a project by its id, or the archive. */
 type Scope = "inbox" | "archive" | string;
-/** Which threads in the current scope. */
-type Filter = "All" | "Needs you" | "Unread";
+/** Which threads in the current scope, or a project's issues in their place. */
+type Filter = "All" | "Needs you" | "Unread" | "Issues";
 
 /** A round touch icon button (at least 44 px hit area via `.tap`). */
 const round = "tap size-[38px] rounded-full [&_svg:not([class*='size-'])]:size-[19px]";
@@ -392,18 +394,22 @@ export function PhoneThreads({
   sync,
   current,
   frame,
+  issues,
   pane = false,
 }: {
   sync: Sync;
   current: string | undefined;
   frame: Project | undefined;
+  /** The project whose issues are listed first, by its id, if not the inbox is. */
+  issues?: string;
   pane?: boolean;
 }) {
   const threads = useSyncExternalStore(sync.threads.subscribe, sync.threads.get);
   const allProjects = useSyncExternalStore(sync.projects.subscribe, sync.projects.get);
   const projects = allProjects.filter((project) => !project.deleted);
-  const [scope, setScope] = useState<Scope>("inbox");
-  const [filter, setFilter] = useState<Filter>("All");
+  const [first] = useState(() => issues ?? (pane ? issueOf() : undefined));
+  const [scope, setScope] = useState<Scope>(first ?? "inbox");
+  const [chosen, setFilter] = useState<Filter>(first ? "Issues" : "All");
   const [query, setQuery] = useState("");
   const [problem, setProblem] = useState("");
   const [swiped, setSwiped] = useState<{ id: string; dir: "left" | "right" } | null>(null);
@@ -413,6 +419,8 @@ export function PhoneThreads({
     scope === "inbox" || scope === "archive" || projects.some((project) => project.id === scope) ? scope : "inbox";
   const selectedProject = projects.find((project) => project.id === activeScope);
   const isArchive = activeScope === "archive";
+  // The issues are a project's, which may be gone.
+  const filter = chosen === "Issues" && !selectedProject ? "All" : chosen;
   const target = selectedProject ?? frame;
   const scopeLabel = isArchive ? "Archive" : (selectedProject?.name ?? "Inbox");
 
@@ -421,9 +429,20 @@ export function PhoneThreads({
   const searching = useSyncExternalStore(paneSearch.subscribe, paneSearch.get) && pane;
   useEffect(() => {
     if (!searching) return;
+    setFilter((filter) => (filter === "Issues" ? "All" : filter));
     field.current?.focus();
     paneSearch.set(false);
   }, [searching]);
+  const wanted = useSyncExternalStore(paneIssues.subscribe, paneIssues.get);
+  useEffect(() => {
+    if (!pane || wanted === undefined) return;
+    setScope(wanted);
+    setFilter("Issues");
+    setQuery("");
+    paneIssues.set(undefined);
+    // They may be listed already, for as long as the pane has been there.
+    void listOf(sync, wanted).load();
+  }, [pane, wanted, sync]);
 
   const now = useMemo(() => (threads.length >= 0 ? Date.now() : 0), [threads]);
   const names = useMemo(() => new Map(allProjects.map((project) => [project.id, project.name])), [allProjects]);
@@ -436,6 +455,7 @@ export function PhoneThreads({
   const archiveCount = threads.filter((thread) => thread.archived).length;
 
   const trimmed = query.trim();
+  const listing = selectedProject !== undefined && filter === "Issues" ? selectedProject : undefined;
   const sections = useMemo(() => {
     const passesFilter = (thread: Thread) => {
       if (filter === "All") return true;
@@ -584,8 +604,8 @@ export function PhoneThreads({
         <Search className="size-[15px] shrink-0" />
         <input
           ref={field}
-          aria-label="Search threads"
-          placeholder="Search threads"
+          aria-label={listing ? "Search issues" : "Search threads"}
+          placeholder={listing ? "Search issues" : "Search threads"}
           value={query}
           autoComplete="off"
           spellCheck={false}
@@ -607,7 +627,10 @@ export function PhoneThreads({
       {/* Filter pills + Mark read (hidden while searching or in Archive) */}
       {!trimmed && !isArchive && (
         <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-[14px] pb-2 [scrollbar-width:none]">
-          {(["All", "Needs you", "Unread"] as const).map((option) => (
+          {(selectedProject
+            ? (["All", "Needs you", "Unread", "Issues"] as const)
+            : (["All", "Needs you", "Unread"] as const)
+          ).map((option) => (
             <button
               key={option}
               type="button"
@@ -623,7 +646,7 @@ export function PhoneThreads({
               {option}
             </button>
           ))}
-          {!pane && hasUnread && (
+          {!pane && hasUnread && !listing && (
             <button
               type="button"
               onClick={() => void markAllRead()}
@@ -643,11 +666,12 @@ export function PhoneThreads({
 
       {/* Clean thread list all the way to the foot (no floating bottom bars obscuring rows) */}
       <nav
-        aria-label="Threads"
+        aria-label={listing ? "Issues" : "Threads"}
         onScroll={() => swiped && setSwiped(null)}
         className="min-h-0 flex-1 overflow-auto overscroll-contain px-2 pt-0.5 pb-[calc(env(safe-area-inset-bottom)+18px)]"
       >
-        {sections.map(({ name, rows }) => (
+        {listing && <Issues sync={sync} project={listing} query={trimmed} />}
+        {(listing ? [] : sections).map(({ name, rows }) => (
           <section key={name ?? "list"} aria-label={name ?? scopeLabel}>
             {name && (
               <div className="flex items-center gap-[7px] px-[10px] pt-[12px] pb-[5px] text-[12px] leading-[1.5] font-[540] text-mut">
@@ -679,7 +703,7 @@ export function PhoneThreads({
             ))}
           </section>
         ))}
-        {visibleRows.length === 0 && (
+        {!listing && visibleRows.length === 0 && (
           <p className="pt-6 text-center text-[13px] text-mut">
             {trimmed
               ? "No matching threads"

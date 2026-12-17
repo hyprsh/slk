@@ -288,6 +288,7 @@ test("native iOS Duo rail: hides competing header buttons, omits duplicated over
     "Your prompts",
     "Pin thread",
     "Rename thread",
+    "Issues",
     "Project settings",
     "Dark appearance",
     "Settings",

@@ -2,17 +2,17 @@
 // menus' script.
 import { useState, useSyncExternalStore } from "react";
 import type { Project, Thread } from "../host/contract.ts";
-import { go } from "./address.ts";
+import { address, go } from "./address.ts";
 import { layout, pane, setPane, setPanel } from "./side.ts";
 import { createStore } from "./sync.ts";
 import { nextWaiting } from "./threads.ts";
 
 /**
- * What is open: the logo's menu / mobile Hub (with its search, or not), the switcher, the palette, a dialog, or a
- * controlled menu (`…` or `Your prompts`). One at a time.
+ * What is open: the logo's menu / mobile Hub (with its search, or not, and at the issues of a project by its id, or
+ * where it was), the switcher, the palette, a dialog, or a controlled menu (`…` or `Your prompts`). One at a time.
  */
 export type Surface =
-  | { kind: "menu"; search: boolean }
+  | { kind: "menu"; search: boolean; issues?: string }
   | { kind: "switcher" }
   | { kind: "palette" }
   | { kind: "rename"; thread: Thread }
@@ -21,17 +21,25 @@ export type Surface =
   | { kind: "prompts" };
 
 export const surface = createStore<Surface | null>(null);
+/** The project whose issue's page is shown, by its id: the list that the issue is of is the way back from it. */
+export const issueOf = () => /^\/project\/([^/]+)\/issue\//.exec(address.get())?.[1];
 /** Whether the pane of threads is to take the keyboard into its search (web/phone.tsx), once it is there. */
 export const paneSearch = createStore(false);
+/** The project whose issues the pane is to list, until it does. */
+export const paneIssues = createStore<string | undefined>(undefined);
 /**
  * Opens one of them, and closes the one that was open. Where the threads are a pane beside the thread (web/side.ts),
- * the logo's menu is that pane: it is shown with the keyboard in its search, or else hidden or shown again.
+ * the logo's menu is that pane: it is shown with the keyboard in its search or at a project's issues, or else hidden or
+ * shown again. From an issue's page, the logo's menu is the list that the issue is of, as the pane is when it is shown.
  */
 export function show(next: Surface) {
-  if (next.kind !== "menu" || !layout.get().panes) return surface.set(next);
+  if (next.kind !== "menu") return surface.set(next);
+  if (!layout.get().panes)
+    return surface.set({ ...next, issues: next.issues ?? (next.search ? undefined : issueOf()) });
   surface.set(null);
-  setPane(next.search || !pane.get());
+  setPane(next.search || next.issues !== undefined || !pane.get());
   paneSearch.set(next.search);
+  paneIssues.set(next.issues);
 }
 export const hide = () => surface.set(null);
 /**
@@ -65,7 +73,7 @@ export function openThread(id: string) {
   go(`/thread/${id}`);
 }
 
-/** Goes to a page of the main column (web/pages.tsx): `/settings`, `/projects/new` or `/project/<id>/settings`. */
+/** Goes to a page of the main column (web/pages.tsx): `/settings`, `/projects/new`, `/project/<id>/settings` or an issue's. */
 export function openPage(to: string) {
   hide();
   if (layout.get().phone) setPanel(false);

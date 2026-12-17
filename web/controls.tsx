@@ -62,3 +62,6 @@ export function TextButton({ primary = false, className, ...props }: ButtonProps
     />
   );
 }
+
+/** The line with the folder under the composer of a new thread, before the menus' script is there and after. */
+export const placeClass = "mt-1 max-w-[85%] truncate text-center font-mono text-[11.5px] leading-[15px] text-mut";

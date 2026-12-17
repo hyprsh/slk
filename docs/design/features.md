@@ -48,6 +48,8 @@ A project is a name plus one working folder. Every thread in it starts in that f
 - **Rules:** duplicate names, folders already owned by another project, and blank fields are refused with clear messages. A new project's folder is created when there is none, with those it is in; changing a project's folder needs one that exists. Names compare trimmed; folders resolve to real paths with `~` expanded.
 - **Icon:** the first letter of the project name in a small rounded square.
 - **Project settings:** name, folder, allowed commands, "Allow all" toggle (see [Permissions](#permissions)), and "Delete project".
+- **Issues** (#44): the project's open GitHub issues, listed by the host's `gh`. They are a filter of the Hub beside All / Needs you / Unread once it shows a project (also `…` → Issues and the palette), in three groups: **In a thread** (with how the thread is doing, as the inbox says it), **Ready**, and **Blocked** (by which). The Hub's search finds them by number, words, people and labels. A row opens the issue; its hover button goes to the thread or starts one.
+- **An issue** is a document at `/project/<id>/issue/<n>`, in a thread's column and type: title, author, assignees, labels, then rows to its threads, what blocks it and its pull requests, its text and its newest comments (at most 10), as a reply's Markdown. The foot has "Open on GitHub" and "Start a thread", which opens "Start a thread" with `Work on issue #44: <title>` and the link in the field, before what was typed there; nothing is sent. Why `gh` could not list them is shown as the host says it, with "Try again". The agent reads the issue and opens pull requests itself, with `gh` as a command that asks.
 - **Instructions:** `~/.slk/AGENTS.md` and `<folder>/AGENTS.md` are included in every request, so edits apply on the next prompt.
 
 Edge cases: a project whose folder is missing stays listed and marked as missing; its threads remain readable, new prompts are refused cleanly, and nothing is recreated. Changing a project's folder affects new threads only; existing threads keep their creation folder. Deleting a project asks confirmation, frees its name and folder, and archives its threads (readable in the archive, cannot be restored).
@@ -59,6 +61,7 @@ Edge cases: a project whose folder is missing stays listed and marked as missing
 One conversation with the agent.
 
 - **Create:** ⌘⇧O, logo menu, palette, or `…` → New thread. Created on first prompt from "Start a thread" with Settings' default model and effort unless changed in the composer.
+- **Worktree** (#40): under the composer of a new thread, "Project folder ▾" also offers a new worktree, for that thread alone. Its branch, its folder and that uncommitted changes are not in it are then told there, named after the prompt as it is typed. The prompt stays in the field until the worktree is made, and when it cannot be; other threads can be used meanwhile, and whoever is in one stays there. Where there can be none, the menu's entry says so. The header names the branch of a thread in a worktree after its project.
 - **Title:** the first prompt shortened until a cheap model writes a title once after the first reply, in the prompt's language (names and quoted text in it do not decide the language). Manual renames win and are never overwritten.
 - **States:** idle, working, waiting (permission and/or answer), stopped, failed.
 - **Pin & archive:** pinned threads stay at the top of their project list. Archiving hides a thread from all lists except the archive; restoring brings it back. Nothing is deleted in `v0.1`.
@@ -85,10 +88,10 @@ Edge cases: a thread open and visible on any device never becomes unread. A thre
 
 `v0.1` · #16
 
-- **Logo menu (Threads Hub)** (⌘⇧B): anchored translucent popover (`396px`) with a top `"Inbox ▾"` scope dropdown (Inbox, projects with counts, Add project, Archive, Settings), inline always-visible search, filter pills (`All`, `Needs you`, `Unread`, `Mark read`), direct project settings / new thread / Settings buttons, row hover/context actions, and "Next thread" (⌥J) / "All threads" (⌘J) footer. Below 565 px it opens the full-screen phone Threads Hub.
+- **Logo menu (Threads Hub)** (⌘⇧B): anchored translucent popover (`396px`) with a top `"Inbox ▾"` scope dropdown (Inbox, projects with counts, Add project, Archive, Settings), inline always-visible search, filter pills (`All`, `Needs you`, `Unread`, a project's `Issues`, `Mark read`), direct project settings / new thread / Settings buttons, row hover/context actions, and "Next thread" (⌥J) / "All threads" (⌘J) footer. Below 565 px it opens the full-screen phone Threads Hub.
 - **Thread switcher** (⌘J): keyboard dialog with inbox groups (excluding open and archived threads), arrow navigation, and live filter. ⌥J jumps straight to the next thread needing you, offering a Back button in the header.
-- **Palette** (⌘K): commands (pin, new thread, new project, review changes, appearance, Settings) and thread search.
-- **`…` menu:** crisp anchored menu grouped into Thread / Project / App: Review changes, Your prompts, Commands, Search threads (opens Hub search), Pin thread, Rename thread, New thread, Project settings, appearance, Settings.
+- **Palette** (⌘K): commands (pin, new thread, issues, new project, review changes, appearance, Settings) and thread search.
+- **`…` menu:** crisp anchored menu grouped into Thread / Project / App: Review changes, Your prompts, Commands, Search threads (opens Hub search), Pin thread, Rename thread, New thread, Issues, Project settings, appearance, Settings.
 - **Search:** matches every typed word against thread title, last line, and project name. Full-text search is for later.
 - **Row actions:** mark read/unread (except the open thread), rename, pin, archive, or move to inbox from the archive (unless the project was deleted).
 - **Prompt rail** (#10): muted dots on the left edge (hidden `< 541 px` and in the phone frame). Hover/focus shows prompt and time; click jumps to it. Active prompt dot is darker.
@@ -211,7 +214,7 @@ Edge cases: no raw HTML renders; remote images stay links. Ticked checkboxes syn
 `v0.1` · #11
 
 - **Field:** native `contenteditable="plaintext-only"` with no editor library; grows up to a cap, then scrolls. Enter sends and Shift+Enter adds a line on desktop; Return adds a line and the button sends on touch (16 px text).
-- **Start a thread:** centered composer on empty projects or "New thread", with a project switcher and folder path; first prompt creates the thread and sends atomically.
+- **Start a thread:** centered composer on empty projects or "New thread", with a project switcher, the choice of a [worktree](#threads) and the folder path; first prompt creates the thread and sends atomically.
 - **Model & effort:** unified compact anchored popover (`296px`) across desktop, phone, and Duo with a segmented Effort bar on top and enabled models underneath, stored per thread on the host and applied to the next prompt.
 - **Queue:** sending while working queues follow-ups on the host in a tucked tray above the composer ("Queued · 2"), visible across devices. Items can be edited (restoring the draft afterwards), removed, or sent immediately via capsule "Send all" (marked "Sending" until taken in at the next tool round or reply end).
 - **Drafts:** stored locally per thread (and per new-thread project) with attached files; survive reloads and clear on send.
@@ -250,7 +253,7 @@ Edge cases: models without image input receive a placeholder and the composer wa
 Zero drawers: navigation uses a clean pushed stack (or 2-pane split on wide open Duo) and crisp anchored menus.
 
 - **iPhone** (`< 565 px` or phone frame): header shows `< [● N]` back-to-Hub button (amber needs-you / blue unread dot + count; left-edge swipe also goes back), project over title (taps to anchored "Your prompts" pull-down menu), quiet Changes button when the thread has diffs, and anchored `…` overflow menu. Sub-pages (`Settings`, `New project`, `Project settings`, `Changes`) push cleanly with `< Back`.
-- **Threads Hub:** full-parity mobile thread list with top-mounted controls — `"Inbox ▾"` scope dropdown (Inbox, Projects, Add project, Archive, Settings), top Search (matches across every project and the archive), inline filter pills (`All`, `Needs you`, `Unread`, `Mark read`), and Mail/Notes row gestures (swipe right Read/Unread, swipe left Pin/Archive, long-press context menu).
+- **Threads Hub:** full-parity mobile thread list with top-mounted controls — `"Inbox ▾"` scope dropdown (Inbox, Projects, Add project, Archive, Settings), top Search (matches across every project and the archive), inline filter pills (`All`, `Needs you`, `Unread`, a project's `Issues`, `Mark read`), and Mail/Notes row gestures (swipe right Read/Unread, swipe left Pin/Archive, long-press context menu).
 - **Apps:** Android uses the installed PWA (`standalone`, web push). All iPhones (including iPhone Duo) use the native SwiftUI `WKWebView` app (`ios/`); the iOS Home Screen web app is not supported. There a web link opens in the installed app that claims it, else in Safari's view over the thread, which keeps its place and draft; links in Settings (provider sign-in) open Safari itself.
 - **iPhone Duo:**
   - **Native vertical rail:** whenever iOS provides a ≥ 76 pt side inset, the iOS app draws the status-column Liquid Glass rail ordered per Apple's Designing for iPhone Duo HIG — top navigation circle (`Back` on pushed views/modals, `Sidebar` toggle on wide open Duo, `<` Threads on closed Duo, with inbox dot) under the clock, and at the foot, level with the composer and by the thumb, the vertical action capsule (`Review changes` with green diff dot, `New thread`, and `…` overflow). Every posture has the same buttons in the same order (#85); on a pushed page or a dialog the rail is `Back` alone. The web header becomes title-only (zero competing horizontal buttons), `…` omits items already in the rail capsule, and the rail hides cleanly while the on-screen keyboard is up (#62).
@@ -353,8 +356,6 @@ Features for `v0.3` and later without a section of their own yet.
 
 | Feature | Milestone | Issue | Note |
 | --- | --- | --- | --- |
-| Worktrees | `v0.3` | #40 | A thread in its own git worktree; removes the two-threads limit. The host makes them (`docs/architecture.md`); the choice in the composer is missing |
-| GitHub issues | `v0.3` | #44 | List a project's open issues and start a thread on one, without switching apps: what each is about, its newest comments, what blocks it, its pull requests, and the threads that work on it (`Thread.issues`). The host lists them with its `gh` (`issues`); the screens are missing. The agent reads the issue and opens pull requests itself, with `gh` as a command that asks |
 | Interactive widgets in replies | `v0.5` | #52 | Charts, diagrams and more, drawn from data |
 | Generate and edit images | `v0.5` | #90 | With any connected provider that can |
 

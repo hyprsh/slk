@@ -475,6 +475,7 @@ test("⌘J, ⌥J, ⌘⇧B, ⌘K and ⌘⇧O work by the keyboard alone", async (
     "Review changes",
     "Pin thread",
     "New thread",
+    "Issues",
     "New project",
     "Projects and threads",
     "Dark appearance",

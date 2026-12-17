@@ -1,6 +1,6 @@
 // The address of the page, which says what the frame shows: `/thread/<id>` a thread, `/project/<id>/new` the start of
 // a new thread in a project, `/settings`, `/projects/new` and `/project/<id>/settings` a page of the main column
-// (web/pages.tsx), and anything else the start. It changes without loading the page anew.
+// (web/pages.tsx), as `/project/<id>/issue/<number>` does, and anything else the start. It changes without loading the page anew.
 import { createStore, type Store } from "./sync.ts";
 
 const path = createStore(location.pathname);
@@ -17,6 +17,12 @@ addEventListener("popstate", () => {
 
 export const address: Store<string> = path;
 export const jumpedFrom: Store<string | undefined> = from;
+
+/**
+ * A prompt that the start of a new thread in `project` is to begin with (web/issues.ts), until the composer has taken
+ * it. What was typed there stays after it, unless it is one of `others`, which nobody typed.
+ */
+export const begun = createStore<{ project: string; prompt: string; others: string[] } | undefined>(undefined);
 
 /**
  * Goes to an address of this page, which may end in a part's anchor (`/settings#providers`), from the thread

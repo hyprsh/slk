@@ -28,6 +28,7 @@ import {
   memo,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -38,9 +39,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import type { Project, Thread } from "../host/contract.ts";
 import { inbox, needs } from "../host/inbox.ts";
 import { IconButton, QuietButton } from "./controls.tsx";
-import { type Handover, Item, popup } from "./entries.tsx";
+import { type Handover, Item, popup, Zero, zeroButton } from "./entries.tsx";
 import { Key } from "./finder.tsx";
 import { logoClass } from "./header.tsx";
+import { Issues } from "./issue-list.tsx";
 import { Logo } from "./logo.tsx";
 import { Mark } from "./mark.tsx";
 import {
@@ -62,8 +64,8 @@ import { ago, finds, type Group, inboxGroups, reason } from "./threads.ts";
 
 /** What the Hub lists: the inbox, a project by its id, or the archive. */
 type Scope = "inbox" | "archive" | string;
-/** Which threads of the current scope: all, needs you, or unread. */
-type Filter = "All" | "Needs you" | "Unread";
+/** Which threads of the current scope: all, needs you, or unread. Or a project's issues in their place. */
+type Filter = "All" | "Needs you" | "Unread" | "Issues";
 
 const actionButtonClass =
   "absolute top-[8px] right-[8px] inline-flex size-[26px] shrink-0 items-center justify-center rounded-[7px] border-0 text-mut opacity-0 outline-none transition-[background-color,color] duration-[140ms] select-none group-hover/row:opacity-100 group-focus-within/row:opacity-100 hover:bg-soft hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus focus-visible:outline-solid aria-expanded:bg-soft data-popup-open:opacity-100 dark:hover:bg-soft pointer-coarse:opacity-100 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
@@ -324,6 +326,7 @@ function Threads({
     const [first] = needs(thread);
     return filter === "All" || (filter === "Unread" ? first === "unread" : first !== undefined && first !== "unread");
   };
+  const issues = project !== undefined && filter === "Issues" ? project : undefined;
   const listed = threads.filter((thread) => (inInbox ? inInbox.has(thread) : inScope(thread)) && passes(thread));
   const trimmed = query.trim();
   const found = new Set(
@@ -442,8 +445,8 @@ function Threads({
           <Search className="size-[14.5px] shrink-0" />
           <input
             ref={searchRef}
-            aria-label="Search threads"
-            placeholder={`Search ${name}…`}
+            aria-label={issues ? "Search issues" : "Search threads"}
+            placeholder={issues ? "Search issues…" : `Search ${name}…`}
             value={query}
             autoComplete="off"
             spellCheck={false}
@@ -477,7 +480,9 @@ function Threads({
       {/* Filter chips + Mark read */}
       {!archive && (
         <div role="group" aria-label="Filter threads" className="flex items-center gap-[6px] px-[14px] pb-[10px]">
-          {(["All", "Needs you", "Unread"] as const).map((option) => {
+          {(["All", "Needs you", "Unread", "Issues"] as const).map((option) => {
+            // The issues are a project's.
+            if (option === "Issues" && !project) return null;
             const active = filter === option;
             return (
               <button
@@ -498,7 +503,7 @@ function Threads({
               </button>
             );
           })}
-          {hasUnread && (
+          {hasUnread && !issues && (
             <button
               type="button"
               onClick={async () => {
@@ -523,12 +528,14 @@ function Threads({
       )}
 
       <nav
-        aria-label="Threads"
+        aria-label={issues ? "Issues" : "Threads"}
         onKeyDown={moved}
         className="min-h-0 flex-[0_1_auto] overflow-auto overscroll-contain px-2 pb-[10px]"
       >
+        {issues && <Issues sync={sync} project={issues} query={trimmed} />}
         {sections.map(
           (section) =>
+            !issues &&
             (!grouped || section.rows.length > 0) && (
               <section
                 key={section.name ?? ""}
@@ -576,6 +583,7 @@ function Threads({
             ),
         )}
         {rows.length === 0 &&
+          !issues &&
           (trimmed ? (
             <Zero icon={<Search />} text="No matching threads" />
           ) : (
@@ -633,19 +641,6 @@ function Threads({
   );
 }
 
-const zeroButton = "gap-[6px] px-[10px] py-[6px] text-[12px] font-[470] text-fg [&_svg]:size-[14px]";
-
-/** What a list without a thread says. */
-function Zero({ icon, text, children }: { icon: ReactNode; text: string; children?: ReactNode }) {
-  return (
-    <div className="mt-[28px] flex flex-col items-center gap-[9px] py-[28px] text-center text-[13px] text-mut [&>svg]:size-[22px] [&>svg]:text-hint">
-      {icon}
-      <span>{text}</span>
-      {children}
-    </div>
-  );
-}
-
 /**
  * The logo's button, whose look is `children`, and the Hub it opens: anchored floating popover on desktop (zero
  * column shift) or full pushed Threads Hub on compact phone / Duo closed / upright Duo.
@@ -677,8 +672,10 @@ export function Workspace({
   }, [panes]);
   // Scope and filter stay chosen while the page is open.
   const [scope, setScope] = useState<Scope>("inbox");
-  const [filter, setFilter] = useState<Filter>("All");
+  const [chosen, setFilter] = useState<Filter>("All");
   const known = scope === "inbox" || scope === "archive" || projects.some((project) => project.id === scope);
+  // The issues are a project's, which may be gone.
+  const filter = chosen === "Issues" && (!known || scope === "inbox" || scope === "archive") ? "All" : chosen;
   const choose = (next: Scope) => {
     setScope(next);
     setFilter("All");
@@ -686,6 +683,15 @@ export function Workspace({
   useEffect(() => {
     if (defaultOpen) show({ kind: "menu", search: false });
   }, [defaultOpen]);
+  // Opened at a project's issues, from the `…` menu, the palette or an issue's page; or to search threads.
+  const issues = open?.kind === "menu" ? open.issues : undefined;
+  const searching = open?.kind === "menu" && open.search;
+  useLayoutEffect(() => {
+    if (issues !== undefined) {
+      setScope(issues);
+      setFilter("Issues");
+    } else if (searching) setFilter((filter) => (filter === "Issues" ? "All" : filter));
+  }, [issues, searching, openings]);
   const popupRef = useRef<HTMLDivElement>(null);
   const body = shown && (
     <Threads
@@ -697,18 +703,20 @@ export function Workspace({
       choose={choose}
       filter={filter}
       setFilter={setFilter}
-      searching={open?.kind === "menu" && open.search}
+      searching={searching}
       current={current}
       frame={frame}
     />
   );
   // Keyboard goes to search when opened for search, else to the open thread row or first row.
   const first = (type: string) =>
-    (open?.kind === "menu" && open.search ? popupRef.current?.querySelector<HTMLElement>("input") : null) ??
+    (searching ? popupRef.current?.querySelector<HTMLElement>("input") : null) ??
     (/mouse|touch|pen/.test(type)
       ? popupRef.current
       : (popupRef.current?.querySelector<HTMLElement>('[data-row][aria-current="page"]') ??
-        popupRef.current?.querySelector<HTMLElement>("[data-row]"))) ??
+        popupRef.current?.querySelector<HTMLElement>("[data-row]") ??
+        // Of issues that are not listed yet there is no row.
+        popupRef.current?.querySelector<HTMLElement>("input"))) ??
     true;
   return (
     <>
@@ -747,7 +755,9 @@ export function Workspace({
           initialFocus={first}
           className="top-0 left-0 block h-(--view-height,100dvh) w-full max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 bg-bg p-0 text-fg ring-0 sm:max-w-none dark:ring-0"
         >
-          {shown && sheet && !panes && <PhoneThreads key={openings} sync={sync} current={current} frame={frame} />}
+          {shown && sheet && !panes && (
+            <PhoneThreads key={openings} sync={sync} current={current} frame={frame} issues={issues} />
+          )}
         </DialogContent>
       </Dialog>
     </>
