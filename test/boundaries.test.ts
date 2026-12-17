@@ -180,7 +180,7 @@ test("host/transport.ts rejects 250 seeded malformed WebSocket frames without cr
     createProject: ["name", "folder"],
     updateProject: ["project", "name", "allowAll", "removeAllowed"],
     deleteProject: ["project"],
-    createThread: ["project", "model", "effort", "worktree"],
+    createThread: ["project", "model", "effort", "worktree", "key"],
     worktree: ["project", "prompt"],
     issues: ["project"],
     updateThread: ["thread", "title", "pinned", "archived", "model", "effort"],

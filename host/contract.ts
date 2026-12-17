@@ -442,8 +442,13 @@ export type Calls = {
   /**
    * With `worktree`, the first prompt, the thread works in a fresh worktree named after it (`worktree` below), and not in
    * the project's folder. The answer comes once its files are there. When it cannot be made there is no thread.
+   * `key` is the client's own name for this thread: the host creates one under a key while it runs, and answers every
+   * later one as it did the first, so a client whose answer was lost can ask again.
    */
-  createThread: { args: { project: string; model: Model; effort: Effort; worktree?: string }; result: Thread };
+  createThread: {
+    args: { project: string; model: Model; effort: Effort; worktree?: string; key?: string };
+    result: Thread;
+  };
   /** The worktree that a new thread of the project would get for `prompt`; `null` when there can be none. */
   worktree: { args: { project: string; prompt: string }; result: NewWorktree | null };
   /** The open issues of the project's repository on GitHub, the newest first, at most 100. */

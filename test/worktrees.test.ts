@@ -54,6 +54,27 @@ const create = (host: Host, project: Project, prompt: string) =>
     worktree: prompt,
   }) as Promise<Thread>;
 
+test("a client that lost the answer asks for the same thread again, and gets no second one", async () => {
+  await using host = await start();
+  const project = await repository(host);
+  const ask = {
+    project: project.id,
+    model,
+    effort: "medium" as const,
+    worktree: "Add a list",
+    key: "a-key-of-the-client",
+  };
+  const asked = [host.sync.request("createThread", ask), host.sync.request("createThread", ask)];
+  const [one, same] = (await Promise.all(asked)) as Thread[];
+  expect(same!.id).toBe(one!.id);
+  expect(await host.sync.request("createThread", ask)).toMatchObject({ id: one!.id });
+  expect(host.sync.threads.get()).toHaveLength(1);
+  expect(existsSync(`${project.folder}-add-a-list-2`)).toBe(false);
+  // Without one, or under another, each is a thread of its own.
+  const other = (await host.sync.request("createThread", { ...ask, key: "another-key" })) as Thread;
+  expect(other.folder).toBe(`${project.folder}-add-a-list-2`);
+});
+
 test("a thread starts in a fresh worktree from the last commit, on a branch of its own, beside the project's folder", async () => {
   await using host = await start();
   const project = await repository(host);

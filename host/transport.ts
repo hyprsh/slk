@@ -350,10 +350,11 @@ export function createTransport(build: string, push: Push, providers: Providers)
         await engine.deleteProject(id(fields(given, ["id"]).id, "project"));
         return answer(null);
       case "createThread": {
-        const args = fields(given, ["project", "model", "effort", "worktree"]);
+        const args = fields(given, ["project", "model", "effort", "worktree", "key"]);
         const asks = { model: model(args.model), effort: effort(args.effort) };
         const prompt = args.worktree === undefined ? undefined : text(args.worktree, "prompt", maxPrompt);
-        return answer(await engine.createThread({ project: id(args.project, "project"), ...asks }, prompt));
+        const key = args.key === undefined ? undefined : promptKey(args.key);
+        return answer(await engine.createThread({ project: id(args.project, "project"), ...asks }, prompt, key));
       }
       case "worktree": {
         const args = fields(given, ["project", "prompt"]);

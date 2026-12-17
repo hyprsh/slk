@@ -215,8 +215,15 @@ export type Engine = {
    * not archived; with it, the archive.
    */
   threads(filter?: { project?: string; archived?: boolean }): Thread[];
-  /** With `worktree`, the first prompt, it works in a worktree of its own (host/worktrees.ts). */
-  createThread(input: { project: string; model: Model; effort: Effort }, worktree?: string): Promise<Thread>;
+  /**
+   * With `worktree`, the first prompt, it works in a worktree of its own (host/worktrees.ts). Under a `key` that one was
+   * asked for before, it is that one.
+   */
+  createThread(
+    input: { project: string; model: Model; effort: Effort },
+    worktree?: string,
+    key?: string,
+  ): Promise<Thread>;
   /** The worktree that a thread of the project would get for a prompt, or nothing. */
   worktree(project: string, prompt: string): Promise<NewWorktree | null>;
   /** The open issues of a project's repository on GitHub (host/issues.ts). */
@@ -1861,6 +1868,23 @@ export async function openEngine({
       return threadOf(row!);
     });
 
+  /** The threads that were asked for under a key, the last ones: a client whose answer was lost asks again. */
+  const keyed = new Map<string, Promise<Thread>>();
+  async function create(
+    { project: id, model, effort }: { project: string; model: Model; effort: Effort },
+    worktree: string | undefined,
+  ) {
+    if (worktree === undefined) return createIn("", id, model, effort);
+    // Before the engine's change: the others do not wait until its files are written.
+    const own = await makeWorktree(project(id).folder, worktree);
+    try {
+      return await createIn(String(own.folder), id, model, effort);
+    } catch (error) {
+      await own.remove();
+      throw error;
+    }
+  }
+
   /** The first prompt of every thread that still has it as its title, and whether a model was asked for a better one. */
   const untitled = new Map<string, { prompt: string; asked: boolean }>();
 
@@ -2430,16 +2454,14 @@ export async function openEngine({
       return issuesOf(folder);
     },
 
-    createThread: async ({ project: id, model, effort }, worktree) => {
-      if (worktree === undefined) return createIn("", id, model, effort);
-      // Before the engine's change: the others do not wait until its files are written.
-      const own = await makeWorktree(project(id).folder, worktree);
-      try {
-        return await createIn(String(own.folder), id, model, effort);
-      } catch (error) {
-        await own.remove();
-        throw error;
+    createThread: (input, worktree, key) => {
+      if (key === undefined) return create(input, worktree);
+      let creating = keyed.get(key);
+      if (!creating) {
+        keyed.set(key, (creating = create(input, worktree)));
+        if (keyed.size > 100) keyed.delete(keyed.keys().next().value!);
       }
+      return creating;
     },
 
     updateThread: (id, { title, pinned, archived, unread, model, effort }) =>
