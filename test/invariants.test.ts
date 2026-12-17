@@ -447,6 +447,28 @@ test("static invariant: host/ only invokes allowlisted safe git subcommands and 
   expect(refs).toContain("core.fsmonitor=false");
   expect(refs).toContain('GIT_NO_LAZY_FETCH: "1"');
   expect(refs).toContain('GIT_ALLOW_PROTOCOL: ""');
+  // git is started in one other place, to unpack a commit: `read-tree` runs the filters of the configuration, so there it
+  // reads none, neither the repository's (`GIT_DIR` is another) nor the user's.
+  const starts = [...new Bun.Glob("*.ts").scanSync(hostDir)]
+    .filter((name) => /\bgitProgram\(\)/.test(readFileSync(join(hostDir, name), "utf8")))
+    .sort();
+  expect(starts).toEqual(["references.ts", "worktrees.ts"]);
+  // By its name only to learn where it is.
+  const named = [...new Bun.Glob("*.ts").scanSync(hostDir)].flatMap(
+    (name) => readFileSync(join(hostDir, name), "utf8").match(/\[\s*["'`]git["'`][^\]]*\]/g) ?? [],
+  );
+  expect(named).toEqual(['["git", "--exec-path"]']);
+  const unpack = readFileSync(join(hostDir, "worktrees.ts"), "utf8");
+  expect(unpack.match(/\[gitProgram\(\)[^\]]*\]/g)).toEqual([
+    '[gitProgram(), ...gitOptions, "read-tree", "--reset", "-u", commit]',
+  ]);
+  for (const line of [
+    "env.GIT_DIR = empty;",
+    'env.GIT_CONFIG_GLOBAL = "/dev/null";',
+    'env.GIT_CONFIG_NOSYSTEM = "1";',
+  ]) {
+    expect(unpack).toContain(line);
+  }
 });
 
 test("property: folderChanges summary counts and statuses always agree with folderFile diffs on real git repos", async () => {

@@ -438,14 +438,14 @@ async function gitFiles(folder: string): Promise<string[] | undefined> {
 }
 
 /** What every command is given: no program of the repository's, no transport, and paths as they are, not patterns. */
-const gitOptions = ["-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "--literal-pathspecs"];
+export const gitOptions = ["-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "--literal-pathspecs"];
 
 /**
  * git's own executable. On a Mac `git` is a stand-in that looks for it at every start, which takes as long as a short
  * command itself. Looked for again when it is gone, as after an update of Xcode; `git` when it is not where git says.
  */
 let program: string | undefined;
-function gitProgram(): string {
+export function gitProgram(): string {
   if (program === undefined || (program !== "git" && !existsSync(program))) {
     const found = Bun.spawnSync(["git", "--exec-path"], { env: gitEnv(), stderr: "ignore", timeout: listingMs });
     const real = join(found.stdout.toString().trim(), "git");
@@ -512,7 +512,7 @@ export async function git(
  * folder's own (`GIT_DIR`, `GIT_CONFIG_PARAMETERS` and the rest), without the locks it can do without, and without
  * fetching an object it lacks.
  */
-function gitEnv(): Record<string, string> {
+export function gitEnv(): Record<string, string> {
   // An empty list of the transports allowed allows none, whatever the configuration says of one (`protocol.*.allow`).
   const env: Record<string, string> = { GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" };
   for (const [name, value] of Object.entries(process.env)) {

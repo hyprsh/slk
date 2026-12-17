@@ -65,7 +65,7 @@ One conversation with the agent.
 - **Read / unread:** a thread becomes unread when a reply finishes and is marked read once shown while visible. Can be marked unread again by hand.
 - **Concurrency:** any number of threads work at the same time in one host process.
 
-Edge cases: two threads in the same folder can overwrite each other's files until worktrees exist. A thread whose model is no longer connected keeps its history, notes it in the composer, and refuses prompts until another model is chosen.
+Edge cases: two threads in the same folder can overwrite each other's files. A thread whose model is no longer connected keeps its history, notes it in the composer, and refuses prompts until another model is chosen.
 
 ## Inbox
 
@@ -353,7 +353,7 @@ Features for `v0.3` and later without a section of their own yet.
 
 | Feature | Milestone | Issue | Note |
 | --- | --- | --- | --- |
-| Worktrees | `v0.3` | #40 | A thread in its own git worktree; removes the two-threads limit |
+| Worktrees | `v0.3` | #40 | A thread in its own git worktree; removes the two-threads limit. The host makes them (`docs/architecture.md`); the choice in the composer is missing |
 | GitHub issues and pull requests | `v0.3` | #44 | Through the host's `gh` |
 | Interactive widgets in replies | `v0.5` | #52 | Charts, diagrams and more, drawn from data |
 | Generate and edit images | `v0.5` | #90 | With any connected provider that can |

@@ -343,12 +343,19 @@ export type Named = { name: string; description: string };
 /** The files of a folder that completion offers: paths relative to it, at most 50, and `more` when more match. */
 export type FileList = { files: string[]; more: boolean };
 
+/**
+ * A worktree that a new thread can have: its branch, its folder, and the branch whose last commit it starts from (`null`
+ * when the project's folder is on none). `null` in place of it: the project's folder is in no commit of a repository, or
+ * in one that slk makes none of (host/worktrees.ts), such as a linked worktree or a submodule.
+ */
+export type NewWorktree = { branch: string; folder: string; from: string | null };
+
 /** One conversation with the agent, as a row of a list shows it. */
 export type Thread = {
   id: string;
   /** The id of its project. */
   project: string;
-  /** The folder it works in: its project's when the thread was created. */
+  /** The folder it works in: its project's when the thread was created, or that of its own worktree. */
   folder: string;
   /** Empty until the first prompt, then that prompt shortened, until a model or the user writes a title. */
   title: string;
@@ -402,7 +409,13 @@ export type Calls = {
     result: Project;
   };
   deleteProject: { args: { id: string }; result: null };
-  createThread: { args: { project: string; model: Model; effort: Effort }; result: Thread };
+  /**
+   * With `worktree`, the first prompt, the thread works in a fresh worktree named after it (`worktree` below), and not in
+   * the project's folder. The answer comes once its files are there. When it cannot be made there is no thread.
+   */
+  createThread: { args: { project: string; model: Model; effort: Effort; worktree?: string }; result: Thread };
+  /** The worktree that a new thread of the project would get for `prompt`; `null` when there can be none. */
+  worktree: { args: { project: string; prompt: string }; result: NewWorktree | null };
   /**
    * Changes a thread's row. A `model` or an `effort` is what the thread's next request asks with: the model must be one
    * of the host's, and the effort one of that model's.

@@ -93,6 +93,7 @@ import type {
   FolderChanges,
   Model,
   Named,
+  NewWorktree,
   PermissionAsk,
   PermissionDecision,
   PermissionTool,
@@ -132,6 +133,7 @@ import {
 } from "./references.ts";
 import { createUploads, mostAttached } from "./uploads.ts";
 import { watchFolder, watchOf } from "./watch.ts";
+import { makeWorktree, newWorktree } from "./worktrees.ts";
 import { type WebKind, webMessage, webPrompt, withWebTools } from "./web.ts";
 
 export type EngineOptions = {
@@ -207,7 +209,10 @@ export type Engine = {
    * not archived; with it, the archive.
    */
   threads(filter?: { project?: string; archived?: boolean }): Thread[];
-  createThread(input: { project: string; model: Model; effort: Effort }): Promise<Thread>;
+  /** With `worktree`, the first prompt, it works in a worktree of its own (host/worktrees.ts). */
+  createThread(input: { project: string; model: Model; effort: Effort }, worktree?: string): Promise<Thread>;
+  /** The worktree that a thread of the project would get for a prompt, or nothing. */
+  worktree(project: string, prompt: string): Promise<NewWorktree | null>;
   /**
    * Renames a thread, pins or unpins it, archives or restores it, marks it read or unread, or changes the model and
    * the effort that its next request asks with: a reply that is being written is finished with the ones it began with.
@@ -1680,6 +1685,51 @@ export async function openEngine({
     return { name, folder };
   }
 
+  /** Creates a thread of a project that works in the folder `own`, or in the project's without it (empty). */
+  const createIn = (own: string, projectId: string, model: Model, effort: Effort) =>
+    change(async () => {
+      const { folder: shared } = project(projectId);
+      const folder = String(own || shared);
+      let row: ThreadRow | undefined;
+      await harness.createConversation(
+        {
+          ownership: { kind: "ownerless" },
+          // In the commit that creates the conversation: there is no thread without a row, and no row without a thread.
+          async init(tx, conversation) {
+            const agent = {
+              model: { provider: model.provider, modelId: model.id },
+              thinkingLevel: effort,
+              cwd: folder,
+            };
+            await configure(tx, conversation, agent);
+            const id = String(conversation);
+            row = new ThreadRow(
+              id,
+              projectId,
+              folder,
+              "",
+              model.provider,
+              model.id,
+              effort,
+              "idle",
+              now(),
+              "",
+              false,
+              false,
+              false,
+              [],
+              [],
+              null,
+            );
+            await storeThread(tx, row);
+          },
+        },
+        context,
+      );
+      keepThread(row!);
+      return threadOf(row!);
+    });
+
   /** The first prompt of every thread that still has it as its title, and whether a model was asked for a better one. */
   const untitled = new Map<string, { prompt: string; asked: boolean }>();
 
@@ -2225,48 +2275,19 @@ export async function openEngine({
         .map(threadOf);
     },
 
-    createThread: ({ project: projectId, model, effort }) =>
-      change(async () => {
-        const { folder } = project(projectId);
-        let row: ThreadRow | undefined;
-        await harness.createConversation(
-          {
-            ownership: { kind: "ownerless" },
-            // In the commit that creates the conversation: there is no thread without a row, and no row without a thread.
-            async init(tx, conversation) {
-              const agent = {
-                model: { provider: model.provider, modelId: model.id },
-                thinkingLevel: effort,
-                cwd: folder,
-              };
-              await configure(tx, conversation, agent);
-              const id = String(conversation);
-              row = new ThreadRow(
-                id,
-                projectId,
-                folder,
-                "",
-                model.provider,
-                model.id,
-                effort,
-                "idle",
-                now(),
-                "",
-                false,
-                false,
-                false,
-                [],
-                [],
-                null,
-              );
-              await storeThread(tx, row);
-            },
-          },
-          context,
-        );
-        keepThread(row!);
-        return threadOf(row!);
-      }),
+    worktree: async (id, prompt) => newWorktree(project(id).folder, prompt),
+
+    createThread: async ({ project: id, model, effort }, worktree) => {
+      if (worktree === undefined) return createIn("", id, model, effort);
+      // Before the engine's change: the others do not wait until its files are written.
+      const own = await makeWorktree(project(id).folder, worktree);
+      try {
+        return await createIn(String(own.folder), id, model, effort);
+      } catch (error) {
+        await own.remove();
+        throw error;
+      }
+    },
 
     updateThread: (id, { title, pinned, archived, unread, model, effort }) =>
       change(async () => {
