@@ -421,6 +421,8 @@ test("everything a finger taps on the phone is at least 44 px to it", async () =
   await logo(page).tap();
   const threads = hub(page);
   await threads.waitFor();
+  // In the frame it opens, the browser has not drawn its rows yet (`content-visibility`), and a finger's point misses them.
+  await page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
   for (const element of [
     threads.getByRole("button", { name: "Scope: Inbox" }),
     threads.getByRole("button", { name: "New thread" }),
