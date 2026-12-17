@@ -34,6 +34,8 @@ struct SlkApp: App {
         .ignoresSafeArea()
         .onChange(of: side, initial: true) { shell.side = side }
       }
+      // The status bar, the rail and what is shown without the page; `nil` follows iOS.
+      .preferredColorScheme(shell.appearance == "dark" ? .dark : shell.appearance == "light" ? .light : nil)
       .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
         LiveActivities.shared.give()
       }
@@ -69,6 +71,10 @@ final class Shell {
   var moreOpen = false
   var needsYou = 0
   var unread = 0
+  /// The appearance chosen in the page, "system", "light" or "dark": kept, for a launch before the page is there.
+  var appearance = UserDefaults.standard.string(forKey: "appearance") {
+    didSet { if appearance != oldValue { UserDefaults.standard.set(appearance, forKey: "appearance") } }
+  }
   /// True while the on-screen keyboard is up: hides the vertical rail to prevent clipping (#62) and keeps upright Duo in mobile frame.
   var keyboard = false {
     didSet { if keyboard != oldValue { tellPage() } }
@@ -233,6 +239,7 @@ final class Shell {
     moreOpen = rail["moreOpen"] as? Bool ?? false
     needsYou = rail["needsYou"] as? Int ?? 0
     unread = rail["unread"] as? Int ?? 0
+    appearance = message["appearance"] as? String
   }
 }
 
