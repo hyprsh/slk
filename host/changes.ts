@@ -204,7 +204,7 @@ function readerOf(folder: string, home: string): Reader {
   return (path, most) => {
     if (!inside(path)) return undefined;
     const full = join(folder, path);
-    const found = lstatSync(full, { throwIfNoEntry: false });
+    const found = lstatAt(full);
     if (found?.isSymbolicLink()) {
       const target = Buffer.from(readlinkSync(full));
       return { size: target.length, bytes: target, mode: "120000" };
@@ -450,7 +450,7 @@ async function scanAnew(
   return { branch, files, more, read };
 }
 
-/** What `lstat` says of a path, in nanoseconds, or nothing. */
+/** What `lstat` says of a path, in nanoseconds, or nothing, also when a file stands where a folder of it was. */
 function lstatAt(path: string): BigIntStats | undefined {
   try {
     return lstatSync(path, { bigint: true, throwIfNoEntry: false });

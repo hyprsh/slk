@@ -299,6 +299,7 @@ test("a file's change is found by its name alone, whatever the name, also when m
   const names = ["[id]/page.ts", "i/page.ts", "a*.txt", "ab.txt", ":(top)x", "-r", "e\u0301.txt", "two\nlines.txt"];
   for (const name of names) write(name, "old\n");
   write("was-file", "old\n");
+  write("was-folder/inside.txt", "old\n");
   write(".gitignore", "ignored/\n");
   git("add", ".");
   git("commit", "-q", "-m", "first");
@@ -306,6 +307,8 @@ test("a file's change is found by its name alone, whatever the name, also when m
   for (const name of names) write(name, `new ${name.length}\n`);
   rmSync(join(folder, "was-file"));
   write("was-file/inside.txt", "in\n");
+  rmSync(join(folder, "was-folder"), { recursive: true });
+  write("was-folder", "in\n");
   write("ignored/secret.txt", "SECRET\n");
   write("nested/theirs.txt", "SECRET\n");
   gitIn(host, join(folder, "nested"))("init", "-q");
@@ -314,7 +317,9 @@ test("a file's change is found by its name alone, whatever the name, also when m
   const { files } = (await page.ask("changes", { thread: thread.id })).result as FolderChanges;
   const listed = files.map((file) => file.path);
   // git composes the names it finds in the folder, so one that it keeps as it was is there under both.
-  expect(listed).toEqual([...names, "\u00e9.txt", "was-file", "was-file/inside.txt"].sort());
+  expect(listed).toEqual(
+    [...names, "\u00e9.txt", "was-file", "was-file/inside.txt", "was-folder", "was-folder/inside.txt"].sort(),
+  );
   const ask = (path: string) => page.ask("changesFile", { thread: thread.id, path });
   const answers = await Promise.all(listed.map(ask));
   for (const [i, { path, status, size }] of files.entries()) {
