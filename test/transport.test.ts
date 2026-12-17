@@ -1,13 +1,15 @@
 // The transport: the WebSocket between a client (web/sync.ts) and the host (host/transport.ts). Like the other tests of
 // the host these run from source and against both executables.
 import { expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { connect as connectTcp, type Socket } from "node:net";
+import { join } from "node:path";
 import type { HostMessage, Thread } from "../host/contract.ts";
 import type { Engine, ThreadChange } from "../host/engine.ts";
 import type { Providers } from "../host/providers.ts";
 import type { Push } from "../host/push.ts";
 import { createTransport } from "../host/transport.ts";
-import { connect, type Gap, Lost, type TranscriptView } from "../web/sync.ts";
+import { connect, type Gap, liveOf, Lost, toolResultOf, type TranscriptView } from "../web/sync.ts";
 import { partial, start, transcript } from "./engine.ts";
 import { until, when } from "./host.ts";
 
@@ -546,6 +548,90 @@ test("a prompt that is sent again with its key is taken once, also by the next h
   expect(transcript((await host.watch(thread.id)).view)).toEqual(["Hello", "Hi.", "Hello", "Hi again."]);
 });
 
+test("a view and a page of entries are 1 MB at most, without what the client does not show, and all of it can be loaded", async () => {
+  await using host = await start();
+  const project = await host.project("One", { allowAll: true });
+  const answers = (client: { messages: HostMessage[] }) =>
+    client.messages.flatMap((message) =>
+      message.type === "answer" ? [Buffer.byteLength(JSON.stringify(message))] : [],
+    );
+
+  // What a file holds is not sent, only how many lines of it were read: 5 times 46 KB are a small view.
+  const reading = await host.thread(project);
+  writeFileSync(
+    join(project.folder, "a.txt"),
+    Array.from({ length: 1000 }, (_, line) => `${line} ${"x".repeat(40)}`).join("\n"),
+  );
+  const read = { name: "read", args: { path: "a.txt" } };
+  host.provider.script({ chunks: [], tool: Array.from({ length: 5 }, () => read) });
+  await host.ask(reading, "Read it", "Read.");
+  const first = host.client();
+  const { view } = await when(first.open(reading.id), (copy) => copy.view !== undefined);
+  expect(Math.max(...answers(first))).toBeLessThan(20_000);
+  const results = view!.items.flatMap((item) => toolResultOf(item) ?? []);
+  expect(results).toHaveLength(5);
+  expect(results[0]).toMatchObject({ text: "", failed: false, details: { lines: 1000 } });
+  // The model got it whole.
+  expect(JSON.stringify(host.requests().at(-1)!.messages)).toContain(`999 ${"x".repeat(40)}`);
+
+  // What is shown is sent: 21 commands with 49 KB of output each, more than one message takes, in
+  // signs of 3 bytes, which the fake model has the room for. One client has the
+  // thread open meanwhile, one had it open and is away, and one opens it after that.
+  const running = await host.thread(project);
+  const [present, away, late] = [host.client(), host.client(), host.client()];
+  const [seen, missed] = [present.open(running.id), away.open(running.id)];
+  for (const copy of [seen, missed]) await when(copy, (copy) => copy.view !== undefined);
+  away.offline();
+  const command = { name: "bash", args: { command: `yes '${"€".repeat(40)}' | head -400` } };
+  host.provider.script({ chunks: [], tool: Array.from({ length: 21 }, () => command) });
+  await host.ask(running, "Run it", "Ran.");
+  const all = await when(seen, (copy) => items(copy.view!).length >= 24 && liveOf(copy.view!)?.run === undefined);
+
+  const opened = late.open(running.id);
+  await when(opened, (copy) => copy.view !== undefined);
+  expect(opened.get().view!.items[0]!.kind).toBe("earlier");
+  while (opened.get().view!.items[0]!.kind === "earlier") await opened.loadEarlier();
+  expect(items(opened.get().view!)).toEqual(items(all.view!));
+
+  away.online();
+  const gap = () => missed.get().view!.items.find((item) => item.kind === "gap" || item.kind === "earlier");
+  await when(missed, (copy) => copy.view!.items.length > 1 && gap() !== undefined);
+  for (let missing = gap(); missing; missing = gap()) {
+    await (missing.kind === "gap" ? missed.fillGap(missing) : missed.loadEarlier());
+  }
+  expect(items(missed.get().view!)).toEqual(items(all.view!));
+  for (const client of [late, away]) expect(Math.max(...answers(client))).toBeLessThan(1_050_000);
+}, 20_000);
+
+test("the lists are compressed on the way to a client that takes that", async () => {
+  await using host = await start();
+  const project = await host.project();
+  for (let index = 0; index < 60; index++) await host.thread(project);
+  const bytes = async (extension: string) => {
+    const received = Promise.withResolvers<number>();
+    let size = 0;
+    const socket = connectTcp(host.port, "127.0.0.1", () =>
+      socket.write(
+        `GET /api/ws HTTP/1.1\r\nHost: 127.0.0.1:${host.port}\r\nCookie: ${host.cookie}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${Buffer.alloc(16).toString("base64")}\r\n${extension}\r\n`,
+      ),
+    );
+    socket.once("data", () => {
+      socket.on("data", (data) => (size += data.length));
+      // The hello, masked with zeros, as a client's frames are.
+      const hello = Buffer.from(JSON.stringify({ type: "hello", build: host.build }));
+      socket.write(Buffer.concat([Buffer.from([0x81, 0x80 | hello.length, 0, 0, 0, 0]), hello]));
+      setTimeout(() => received.resolve(size), 300);
+    });
+    const total = await received.promise;
+    socket.destroy();
+    return total;
+  };
+  const whole = await bytes("");
+  const compressed = await bytes("Sec-WebSocket-Extensions: permessage-deflate\r\n");
+  expect(whole).toBeGreaterThan(15_000);
+  expect(compressed).toBeLessThan(whole / 2);
+});
+
 test("a client of another build is told so, once, and gets nothing else", async () => {
   await using host = await start();
   await host.project();
@@ -958,6 +1044,28 @@ test("the host: a change waits while the socket has something to send, and no lo
   expect(await Promise.all(waiting.map(settled))).toEqual([true, true, true]);
   expect(stopped.sort()).toEqual([0, 1, 2]);
   expect(ops()).toHaveLength(2);
+});
+
+test("the host: a client that missed more than 2 MB of a thread starts over", async () => {
+  const { socket, listeners, stopped, ask, drain } = transportAlone();
+  await ask("open", { thread: "1" });
+  // The client stops reading: the first change after that waits, and the engine folds the ones after it into the next.
+  socket.takes = -1;
+  await listeners[0]!(change("a"));
+  const first = listeners[0]!(change("b"));
+  socket.takes = 1;
+  socket.waiting = 0;
+  drain();
+  await first;
+  expect(socket.closed).toBe(false);
+  // One entry would be no smaller in a view of its own. Two are.
+  const text = "€".repeat(700_000);
+  await listeners[0]!({ view: {} as never, ops: [["p", ["entries"], 1, 0, [text]]] });
+  expect(socket.closed).toBe(false);
+  await listeners[0]!({ view: {} as never, ops: [["p", ["entries"], 1, 0, [text, "c"]]] });
+  expect(socket.closed).toBe(true);
+  expect(stopped).toEqual([0]);
+  expect(socket.sent.filter((message) => message.type === "ops")).toHaveLength(3);
 });
 
 test("the host: closes a socket that dropped a message, and works on 64 requests of a client at most", async () => {

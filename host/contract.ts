@@ -223,6 +223,9 @@ export type WriteDetails = ChangeDetails & { created: boolean; patch: string; hi
  */
 export type EditDetails = ChangeDetails & { patch: string; diff: string; firstChangedLine?: number };
 
+/** The `details` that the result of a `read` gets on its way to a client, in place of the text: how many lines it has. */
+export type ReadDetails = { lines: number };
+
 /**
  * A file of a thread marked reviewed, or no longer (`reviewed: false`): the entry `slk.reviewed`. `path` is the
  * file as `ChangeDetails.file` names it, and `change` the id of the entry of the change it was marked at, the result
@@ -561,7 +564,7 @@ export type Method = keyof Calls;
  */
 type View = unknown;
 
-/** A page of a thread's entries as pi-durable makes it, with `next` when there are more. */
+/** A page of a thread's entries as pi-durable makes it, with `next` when there are more: also within `limit` (#49). */
 type Entries = { items: unknown[]; next?: unknown };
 
 /** What a client sends. */

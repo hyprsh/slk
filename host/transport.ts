@@ -18,6 +18,14 @@ const maxMessage = 1024 * 1024;
  * (see `open`). It does not bound one message, which is as large as the view or the entries it carries.
  */
 const maxWaiting = 16 * 1024 * 1024;
+/**
+ * The most bytes of a change of a thread that adds several entries (#49). Only one that folds what a client missed
+ * while it was behind gets there: the client starts over, and gets the newest entries and a gap that it can load. What
+ * a single entry adds would be no smaller then.
+ */
+const maxFolded = 2_000_000;
+/** The shortest message that is worth compressing, in bytes. */
+const minCompressed = 4096;
 /** The threads a client may have open at once. Each is a watch of the engine's. */
 const maxOpen = 16;
 /** The requests of a client that the host works on at once. The engine makes its changes one after the other. */
@@ -213,7 +221,8 @@ export function createTransport(build: string, push: Push, providers: Providers)
   /** Sends a message, unless the socket is closed. */
   function send(socket: Socket, client: Client, message: HostMessage | string) {
     if (clients.get(socket) !== client) return;
-    const status = socket.send(typeof message === "string" ? message : JSON.stringify(message));
+    const text = typeof message === "string" ? message : JSON.stringify(message);
+    const status = socket.send(text, text.length >= minCompressed);
     // Not all of it went out: the client is slow, or away.
     if (status === -1) client.behind = true;
     // Dropped. The client would miss it, so it has to start over.
@@ -267,7 +276,13 @@ export function createTransport(build: string, push: Push, providers: Providers)
           opened.wake = resolve;
         });
       }
-      if (!opened.closed) send(socket, client, { type: "ops", thread, ops });
+      if (opened.closed) return;
+      const message = JSON.stringify({ type: "ops", thread, ops } satisfies HostMessage);
+      if (Buffer.byteLength(message) > maxFolded) {
+        const added = ops.reduce((sum, op) => sum + (op[0] === "p" ? (op.at(-1) as unknown[]).length : 0), 0);
+        if (added > 1) return socket.close();
+      }
+      send(socket, client, message);
     });
   }
 
@@ -533,6 +548,8 @@ export function createTransport(build: string, push: Push, providers: Providers)
     maxPayloadLength: maxMessage,
     backpressureLimit: maxWaiting,
     closeOnBackpressureLimit: true,
+    // With one compressor for all sockets: the lists are sent whole after every change, and shrink to a fifth.
+    perMessageDeflate: { compress: "shared", decompress: "shared" },
 
     open(socket) {
       clients.set(socket, {

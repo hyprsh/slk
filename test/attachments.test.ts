@@ -67,8 +67,9 @@ test("a prompt is sent with a picture fitted to the model's limits and a text fi
       { name: "photo.png", kind: "image" },
     ],
   });
-  // The picture is not in the view, which every client that opens the thread gets.
+  // Neither the picture nor the file's text is in the view, which every client that opens the thread gets.
   expect(JSON.stringify(view).length).toBeLessThan(10_000);
+  expect(JSON.stringify(view)).not.toContain("The trail");
   expect((entry.model![0] as { content: { type: string; data?: string; mimeType?: string }[] }).content[2]).toEqual({
     type: "image",
     data: "",
@@ -137,6 +138,12 @@ test("a follow-up keeps what it was sent with through an edit, which can add mor
   expect(JSON.stringify(queued())).toContain('"data":""');
   expect(JSON.stringify(queued())).not.toContain("iVBOR");
   await host.sync.editFollowUp(thread.id, followUp, "Look again", [await upload(host, thread, "b.txt", "bee")]);
+  // Nor the text of its files, also after an edit.
+  await until(
+    () => JSON.stringify(queued()),
+    (queue) => queue.includes("b.txt"),
+  );
+  expect(JSON.stringify(queued())).not.toContain("bee");
   // At most 10 in all, also after edits.
   const nine = [];
   for (let file = 0; file < 9; file++) nine.push(await upload(host, thread, `${file}.txt`, "x"));

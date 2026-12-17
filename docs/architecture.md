@@ -80,7 +80,8 @@ Code, API and UI use these words. Never use "session".
 ## Transport
 
 - **One WebSocket per client** (`/api/`): JSON messages validated strictly in `host/transport.ts`, with chord compact ops for thread updates (`web/sync.ts` is the only client file importing pi-durable/chord, size-gated to ensure tree-shaking).
-- **Backpressure & reconnect:** whole project/thread lists are sent on change. Slow clients keep at most one in-flight update per open thread; pi-durable folds intermediate changes. Reconnects resume from the last seen entry (`from`) or insert a gap marker; in-flight requests fail on drop and are never auto-retried. A `send` carries a key the client made, stored with the prompt as pi-durable's `requestId`: the host takes one prompt per key and thread, and `sent` tells a client that lost the answer whether the prompt arrived.
+- **Message size:** entries go out without what no client shows (picture bytes, the text of files that were read or attached, what the model thought). A view and an `entries` page hold at most 1 MB of entries, and the client pages the rest as usual. Messages of 4 KB and more are compressed (one shared compressor, ~0.1 ms for the lists of 200 threads, ~3 ms per MB).
+- **Backpressure & reconnect:** whole project/thread lists are sent on change. Slow clients keep at most one in-flight update per open thread; pi-durable folds intermediate changes. A client that missed several entries of more than 2 MB together is disconnected, and gets the newest entries and a gap when it is back. Reconnects resume from the last seen entry (`from`) or insert a gap marker; in-flight requests fail on drop and are never auto-retried. A `send` carries a key the client made, stored with the prompt as pi-durable's `requestId`: the host takes one prompt per key and thread, and `sent` tells a client that lost the answer whether the prompt arrived.
 
 ## Toolchain, verification & budgets
 

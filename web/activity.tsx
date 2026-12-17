@@ -17,6 +17,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import type { ReadDetails } from "../host/contract.ts";
 import {
   changed,
   type DiffLine,
@@ -246,7 +247,8 @@ const Row = memo(function Row({ call }: { call: Call }) {
   else if (patch !== undefined) detail = changed({ patch });
   else if (content !== undefined) detail = changed({ content });
   else if (kind === "read" && call.result) {
-    const count = lineCount(call.result.text);
+    // A picture has its text, and so has what a device kept of a host before #49.
+    const count = (call.result.details as ReadDetails | undefined)?.lines ?? lineCount(call.result.text);
     detail = `${count.toLocaleString()} ${count === 1 ? "line" : "lines"}`;
   }
   const Icon =

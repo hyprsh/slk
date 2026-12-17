@@ -102,6 +102,7 @@ import type {
   QuestionAsk,
   QuestionOption,
   Resumed,
+  ReadDetails,
   Reviewed,
   Ticked,
   Stopped,
@@ -450,16 +451,69 @@ function promptInput(
 }
 
 /**
- * A value of a thread's view with every picture's data left out: a view and its changes go to every client that has
- * the thread open, where a picture would be megabytes of base64 each time (#49). A client loads the pictures it shows
- * by their own address (`/api/attachment`).
+ * The most bytes of entries in a view or a page of them, as JSON (#49): more than a screen shows, and quick to load on
+ * a phone. One entry that is larger is sent alone.
  */
-function withoutPictures(value: unknown): unknown {
+const mostEntryBytes = 1_000_000;
+/** How many of the entries, from the first, fit into one message: at least one. */
+function fitting(entries: readonly unknown[]): number {
+  let size = 0;
+  for (const [index, entry] of entries.entries()) {
+    size += Buffer.byteLength(JSON.stringify(entry));
+    if (size > mostEntryBytes && index > 0) return index;
+  }
+  return entries.length;
+}
+
+type Block = { type: string; text?: string };
+/** An entry's message with another content. */
+const withContent = (entry: Record<string, unknown>, change: object) => ({
+  ...entry,
+  model: [{ ...(entry.model as object[])[0], ...change }],
+});
+/**
+ * An entry without what no client shows: the text of a file that was read, of which the number of lines is shown
+ * (`ReadDetails`), the files a prompt was sent with, which are named, and what the model thought.
+ */
+function leanEntry(entry: Record<string, unknown>): Record<string, unknown> {
+  const message = (entry.model as [{ content: unknown; toolName?: string; isError?: boolean }] | undefined)?.[0];
+  if (!message || !Array.isArray(message.content)) return entry;
+  const content = message.content as Block[];
+  if (entry.kind === "pi.tool-result") {
+    if (message.toolName !== "read" || message.isError || content.some((block) => block.type !== "text")) return entry;
+    // The engine writes its notes for the model as a last text, which is not the file's.
+    const noted = (entry.data as { diagnostics: unknown[] }).diagnostics.length > 0;
+    const text = content
+      .slice(0, noted ? -1 : undefined)
+      .map((block) => block.text)
+      .join("");
+    const lines = text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+    const left = content.map((block, index) =>
+      noted && index === content.length - 1 ? block : { type: "text", text: "" },
+    );
+    return withContent(entry, { content: left, details: { lines } satisfies ReadDetails });
+  }
+  if (entry.kind === PromptEntry.kind) return withContent(entry, { content: leanPrompt(content) });
+  if (entry.kind === "pi.assistant" && content.some((block) => block.type === "thinking")) {
+    return withContent(entry, { content: content.filter((block) => block.type !== "thinking") });
+  }
+  return entry;
+}
+/** What the model gets of a prompt (`promptInput`), without the text of the files that follow the first block. */
+const leanPrompt = (content: readonly Block[]) =>
+  content.map((block, index) => (index > 0 && block.type === "text" ? { type: "text", text: "" } : block));
+
+/**
+ * A value of a thread's view as it goes to the clients: every entry lean (`leanEntry`), and every picture's data left
+ * out, which would be megabytes of base64 each time (#49). A client loads the pictures it shows by their own address
+ * (`/api/attachment`).
+ */
+function onWire(value: unknown): unknown {
   if (Array.isArray(value)) {
     let copy: unknown[] | undefined;
     for (let i = 0; i < value.length; i++) {
       const item = value[i];
-      const next = withoutPictures(item);
+      const next = onWire(item);
       if (next !== item) {
         copy ??= value.slice();
         copy[i] = next;
@@ -468,15 +522,23 @@ function withoutPictures(value: unknown): unknown {
     return copy ?? value;
   }
   if (typeof value !== "object" || value === null) return value;
-  const object = value as Record<string, unknown>;
+  let object = value as Record<string, unknown>;
   if (object.type === "image" && typeof object.data === "string") {
     return object.data === "" ? object : { ...object, data: "" };
+  }
+  if (Array.isArray(object.model)) object = leanEntry(object);
+  // A follow-up in the queue, whose content is the one of the entry it will be.
+  else if (
+    (object.entry as { kind?: unknown } | undefined)?.kind === PromptEntry.kind &&
+    Array.isArray(object.content)
+  ) {
+    object = { ...object, content: leanPrompt(object.content as Block[]) };
   }
   let copy: Record<string, unknown> | undefined;
   for (const key in object) {
     if (!Object.hasOwn(object, key)) continue;
     const field = object[key];
-    const next = withoutPictures(field);
+    const next = onWire(field);
     if (next !== field) {
       copy ??= { ...object };
       copy[key] = next;
@@ -485,19 +547,19 @@ function withoutPictures(value: unknown): unknown {
   return copy ?? object;
 }
 /** The same of chord's operations: of every value they put into the view. */
-function opsWithoutPictures(ops: readonly Op[]): readonly Op[] {
+function opsOnWire(ops: readonly Op[]): readonly Op[] {
   let copy: Op[] | undefined;
   for (let i = 0; i < ops.length; i++) {
     const op = ops[i]!;
     let next: Op = op;
     if (op[0] === "r") {
-      const value = withoutPictures(op[1]);
+      const value = onWire(op[1]);
       if (value !== op[1]) next = ["r", value] as Op;
     } else if (op[0] === "s") {
-      const value = withoutPictures(op[2]);
+      const value = onWire(op[2]);
       if (value !== op[2]) next = ["s", op[1], value] as Op;
     } else if (op[0] === "p") {
-      const items = withoutPictures(op[4]);
+      const items = onWire(op[4]);
       if (items !== op[4]) next = ["p", op[1], op[2], op[3], items] as Op;
     }
     if (next !== op) {
@@ -2258,9 +2320,9 @@ export async function openEngine({
             throw new Error(`A prompt takes at most ${mostAttached} attachments.`);
           }
           const { content, entry } = promptInput(prompt, got, [...kept, ...added]);
-          item.content = content;
-          if (entry === undefined) delete item.entry;
-          else item.entry = entry;
+          // The whole item and not its fields: a change of the content alone does not say that files are in it (`onWire`).
+          const { entry: _, ...rest } = item;
+          items[items.indexOf(item)] = { ...rest, content, ...(entry && { entry }) };
         });
       }),
 
@@ -2429,18 +2491,26 @@ export async function openEngine({
     async watch(id, options) {
       thread(id);
       const from = options?.from;
-      const window = from === undefined ? undefined : { from: from as EntryId };
-      const watch = await (await conversationOf(id)).watch(context, window);
+      const conversation = await conversationOf(id);
+      let watch = await conversation.watch(context, from === undefined ? undefined : { from: from as EntryId });
+      let view = onWire(watch.value) as ThreadView;
+      // The newest entries that fit. The client loads the ones before them, as the ones before any window.
+      const fit = fitting(view.entries.toReversed());
+      if (fit < view.entries.length) {
+        await watch.stop();
+        watch = await conversation.watch(context, { from: view.entries.at(-fit)!.id });
+        view = onWire(watch.value) as ThreadView;
+      }
       // Paths that repeat are sent once and then by a number, which the encoder counts for this watch alone.
       const wire = encoder();
       const { folder } = thread(id);
       const unwatch = isFolder(folder) ? watchFolder(folder, home, () => folderChanged(folder)) : () => {};
       return {
-        view: withoutPictures(watch.value) as ThreadView,
+        view,
         start(listener) {
           watch.start(async (call) => {
             if (call.kind === "value") {
-              await listener({ view: call.value, ops: wire.encode(opsWithoutPictures(call.ops)) });
+              await listener({ view: call.value, ops: wire.encode(opsOnWire(call.ops)) });
             }
           });
         },
@@ -2459,7 +2529,10 @@ export async function openEngine({
         order,
       };
       const page = await (await conversationOf(id)).entries(query, limit, undefined, context);
-      return { ...page, items: page.items.map(withoutPictures) as EntryRecord[] };
+      const items = page.items.map(onWire) as EntryRecord[];
+      const fit = fitting(items);
+      // Cut short, it says that there are more, which the client asks for from the last one it got.
+      return fit === items.length ? { ...page, items } : { items: items.slice(0, fit), next: page.next ?? {} };
     },
 
     async upload(id, name, bytes) {
