@@ -2,7 +2,7 @@
 // worked for a while, tells it what the thread is doing, and ends it, by ActivityKit's pushes. The app gives the
 // tokens they are sent to, ends those the host could not (ios/Sources/SlkApp.swift), and draws them (ios/Widgets).
 import { existsSync, readFileSync } from "node:fs";
-import { describe } from "./calls.ts";
+import { commandOf, describe } from "./calls.ts";
 import type { PermissionAsk, Thread } from "./contract.ts";
 import type { Doing, Engine } from "./engine.ts";
 import { log, logError, short } from "./log.ts";
@@ -71,9 +71,12 @@ export function createLive(
   const all = () => [...engine.threads(), ...engine.threads({ archived: true })];
   const active = (thread: Thread) => thread.state === "working" || thread.state === "waiting";
 
-  /** What a thread is doing, what it waits for, or how it ended. */
+  /** What a thread is doing (the step of its plan, or else the call), what it waits for, or how it ended. */
   function lineOf({ id, state, waitsFor }: Thread): string {
     if (state === "working") {
+      const step = engine.step(id);
+      // Judged whole, and then cut: the beginning of a secret is not seen as one.
+      if (step !== undefined && showable(step)) return commandOf(step);
       const call = engine.doing(id);
       return call ? words(call) : "Thinking…";
     }

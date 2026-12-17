@@ -61,10 +61,29 @@ const testRuns = [
  */
 export const isTestRun = (command: string) => testRuns.some((pattern) => pattern.test(command));
 
+/** A step of a plan (the tool `plan`): what is done in it, how far it is, and the file it is about, where it names one. */
+export type Step = { title: string; state: "open" | "active" | "done"; file: string | null };
+
+/**
+ * The steps of a call of `plan`, by its arguments: each call has the whole list, so the last call of a reply that is
+ * done is its plan. One that failed was not taken as the plan, and one that the model still writes has only some steps.
+ */
+export function stepsOf(args: Call["args"]): Step[] {
+  const steps: Step[] = [];
+  for (const given of Array.isArray(args.steps) ? (args.steps as unknown[]) : []) {
+    const { title, state, file } = (given ?? {}) as Record<string, unknown>;
+    const named = text(title).trim().replace(/\s+/g, " ");
+    if (named === "") continue;
+    const known = state === "active" || state === "done" ? state : "open";
+    steps.push({ title: named, state: known, file: text(file).trim() || null });
+  }
+  return steps;
+}
+
 /** The last part of a path: the file's name. */
 const fileOf = (path: unknown) => text(path).replace(/\/+$/, "").split("/").at(-1) ?? "";
-/** A command, a query or an address on one line, cut after 60 characters. */
-function commandOf(command: unknown) {
+/** A command, a query, an address or a step on one line, cut after 60 characters. */
+export function commandOf(command: unknown) {
   const line = text(command).trim().replace(/\s+/g, " ");
   return line.length > 60 ? `${line.slice(0, 59).trimEnd()}…` : line;
 }
@@ -86,12 +105,14 @@ const verbs: Record<Kind, [doing: string, did: string, todo: string]> = {
  * without `https://`, and a tool this file does not know its name. While the model
  * still writes the call there may be neither yet: then "Reading a file", "Running a command". A call that waits for
  * a permission "Wants to read index.html", and one that was declined "Did not read index.html". A question is in
- * a line only until it is asked, and when it could not be: "Asking a question", "Asked a question".
+ * a line only until it is asked, and when it could not be: "Asking a question", "Asked a question". A plan is
+ * "Planning the steps", "Planned the steps".
  */
 export function describe(call: Call): string {
   const kind = kindOf(call);
   const ended = call.state === "done" || call.state === "failed";
   if (call.name === "ask_user") return ended ? "Asked a question" : "Asking a question";
+  if (call.name === "plan") return ended ? "Planned the steps" : "Planning the steps";
   const form = ended ? 1 : 0;
   const [doing, did, todo] = call.name === "write" ? ["Writing", "Wrote", "write"] : verbs[kind];
   const verb =

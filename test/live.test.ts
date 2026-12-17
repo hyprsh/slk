@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { asks, onCard } from "../host/showable.ts";
 import { apnsEnvironment, deviceToken, type LiveReceived, startApnsService } from "./apns-service.ts";
 import { start } from "./engine.ts";
+import { queueOf } from "../web/sync.ts";
 import { newFolder, until } from "./host.ts";
 import type { Reply } from "./provider.ts";
 
@@ -366,3 +367,57 @@ test("a permission can be allowed on a Live Activity only when all of it fits th
   expect(asks({ call: "1", tool: "bash", command: "x".repeat(61) }).whole).toBe(true);
   expect(asks({ call: "1", tool: "bash", command: "mv ~/\u05d0 ~/\u05d3" }).whole).toBe(false);
 });
+
+test("an activity says the step of the plan that is under way, until the reply ends", async () => {
+  await using host = await liveHost("400,50");
+  const { service, told, give } = host;
+  const phone = deviceToken();
+  await give(phone);
+  const project = await host.project("Ridgeline");
+  await host.sync.updateProject(project.id, { allowAll: true });
+  const thread = await host.thread(project);
+  const secret = "postgres://admin:hunter2secret@db.example.com";
+  const long = `Build the view ${"of the list ".repeat(10)}`;
+  const plan = (...steps: [title: string, state: string][]): Reply => ({
+    chunks: [],
+    tool: { name: "plan", args: { steps: steps.map(([title, state]) => ({ title, state })) } },
+  });
+  host.provider.script(
+    plan(["Read the notes", "active"], ["Build the view", "open"]),
+    runs("sleep 1.5"),
+    // Not what would be a secret on its way to Apple, nor the beginning of one, where a long title is cut.
+    plan(["Read the notes", "done"], [`Connect it to the old database at ${secret}`, "active"]),
+    runs("sleep 1.4"),
+    plan([long, "active"]),
+    runs("sleep 1.3"),
+    { chunks: ["Built."] },
+    runs("sleep 1.2"),
+    { chunks: ["Done."] },
+  );
+  await host.sync.send(thread.id, "Build it");
+  await service.until(1);
+  expect(told(phone)).toEqual(["start Read the notes"]);
+  // A prompt taken back from the queue ends no reply, and the step stays.
+  await host.sync.send(thread.id, "Not this");
+  const watched = await host.watch(thread.id);
+  const [queued] = await until(
+    () => queueOf(watched.view),
+    (items) => items.length === 1,
+  );
+  await host.sync.removeFollowUp(thread.id, queued!.id);
+  await host.sync.send(thread.id, "And then");
+  const activity = deviceToken();
+  await give(activity, thread.id);
+  await until(
+    () => told(activity),
+    (list) => list.at(-1) === "end Finished",
+  );
+  const lines = told(activity).filter((line) => line !== "update Thinking…");
+  expect(lines.filter((line, index) => line !== lines[index - 1])).toEqual([
+    "update Read the notes",
+    "update Running sleep 1.4",
+    `update ${long.slice(0, 59).trimEnd()}…`,
+    "update Running sleep 1.2",
+    "end Finished",
+  ]);
+}, 20_000);

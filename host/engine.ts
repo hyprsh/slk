@@ -111,6 +111,7 @@ import type {
   ThreadState,
   WaitsFor,
 } from "./contract.ts";
+import { type Step, stepsOf } from "./calls.ts";
 import { changeOf } from "./change.ts";
 import { branchOf, counted, fileOf, folderChanges, folderFile, type OwnChange, writeDetails } from "./changes.ts";
 import { callKey, envPath, isDataFile, realTarget, toolPath, within } from "./gate.ts";
@@ -328,6 +329,8 @@ export type Engine = {
   asked(thread: string): number | undefined;
   /** What a thread that works is doing: the first of its calls that run, or nothing between calls. */
   doing(thread: string): Doing | undefined;
+  /** The step that is under way by the plan of the reply a thread works on. After a stop or a restart, by the next plan. */
+  step(thread: string): string | undefined;
   /** Calls `listener` after every change of what a thread is doing. Returns what ends that. */
   subscribeDoing(listener: () => void): () => void;
   /** Stops the work, which goes on at the next start, and closes the database. */
@@ -695,7 +698,7 @@ function isFolder(path: string): boolean {
  */
 const style = `slk shows your replies as Markdown. Write for it:
 - Lead with the answer, in short paragraphs; headings only in long replies.
-- Use a table to compare, a task list (- [ ]) for steps, footnotes for sources ([^1], and [^1]: the source at the end), a blockquote for a quotation.
+- Use a table to compare, a task list (- [ ]) for what the user has to do, footnotes for sources ([^1], and [^1]: the source at the end), a blockquote for a quotation.
 - Name a file by its path from the project's folder, plain or in backticks, and a thread as @thread:<id>, not as links: slk links them.
 - Show a picture of the project's folder as ![what it shows](path); several in a row become a gallery.
 - No HTML: it shows as text.
@@ -752,19 +755,20 @@ type Gate = {
  * The descriptions of all four are slk's, and the parameters of `bash` and `edit`: each of pi-durable's rules once, for
  * the prompt's budget.
  *
- * `ask_user` is slk's own (`askUser`), and touches nothing. So is `skill` (`loadSkill`), which reads a listed skill's
- * `SKILL.md` and nothing else.
+ * `ask_user` is slk's own (`askUser`), and touches nothing. So are `plan`, and `skill` (`loadSkill`), which reads a
+ * listed skill's `SKILL.md` and nothing else.
  */
 const tools = (
   { usual, most }: CommandLimits,
   gate: Gate,
   asked: Asked,
+  planned: Planned,
   home: string,
   touched: (folder: string) => void,
 ) =>
   defineExtension({
     name: "slk.tools",
-    tools: [askUser(asked), loadSkill(home), web("search"), web("fetch")],
+    tools: [askUser(asked), plan(planned), loadSkill(home), web("search"), web("fetch")],
     wraps: [
       wrapTool(createBashTool(), (bash) => ({
         ...bash,
@@ -958,6 +962,45 @@ const askUser = (asked: Asked) =>
       if (state?.kind === "value") return { output: [{ type: "text", text: told(options, state.value) }] };
       await asked(api, args.question.trim(), options, context);
       return { kind: "sleep", signals: [Answered.key("answer")] };
+    },
+  });
+
+/** Notes the steps of a thread's plan: the engine's. */
+type Planned = (thread: string, steps: readonly Step[]) => void;
+
+/**
+ * `plan`: the steps of a task, for the user to see. Each call has the whole list, so that the last one of a reply, which
+ * is stored with it, is all of its plan: there is nothing else to keep.
+ */
+const plan = (planned: Planned) =>
+  defineTool({
+    name: "plan",
+    description:
+      "Show the user the steps of a task that takes three or more. Give the whole list each time: at the start, and when a step begins or is done. One step at a time is active.",
+    parameters: {
+      type: "object",
+      properties: {
+        steps: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string", description: 'A few words, such as "Build the entry view"' },
+              state: { type: "string", enum: ["open", "active", "done"] },
+              file: { type: "string", description: "The file it is about, if one" },
+            },
+            required: ["title", "state"],
+          },
+        },
+      },
+      required: ["steps"],
+    },
+    replay: "safe",
+    async execute(given, api) {
+      const steps = stepsOf(given as Arguments);
+      if (steps.length === 0) throw new Error("A plan needs a step with a title.");
+      planned(String(api.conversationId), steps);
+      return { output: [{ type: "text", text: "Shown." }] };
     },
   });
 
@@ -1445,6 +1488,7 @@ export async function openEngine({
         ended: (api) => ended(api),
       },
       (api, question, options, context) => asked(api, question, options, context),
+      (id, all) => planned(id, all),
       home,
       (folder) => {
         invalidateFiles(folder);
@@ -1564,6 +1608,8 @@ export async function openEngine({
   /** The calls that run, by thread and by task, for `doing`. */
   const running = new Map<string, Map<number, Doing>>();
   const doingListeners = new Set<() => void>();
+  /** The step that is under way, by thread, for `step`. */
+  const steps = new Map<string, string>();
   /** Who hears of the folders whose files a call may have changed. */
   const folderListeners = new Set<(folder: string) => void>();
   const folderChanged = (folder: string) => {
@@ -1595,7 +1641,10 @@ export async function openEngine({
   }
   function keepThread(row: ThreadRow) {
     threads.set(row.id, row);
-    if (!busy(row.state)) running.delete(row.id);
+    if (!busy(row.state)) {
+      running.delete(row.id);
+      steps.delete(row.id);
+    }
     changed = true;
   }
   /** Stores a project's row, in the commit of `tx`. */
@@ -1777,6 +1826,7 @@ export async function openEngine({
       const next = row.copy();
       next.pending = [];
       let text: string | undefined;
+      let ended = false;
       await commit(async (tx) => {
         const { run } = await settle(tx, next);
         // What was handed to work that has ended without taking it in, stopped or failed, waits its turn again, as
@@ -1789,6 +1839,9 @@ export async function openEngine({
         // Every prompt that has its reply since the row was written, or that was given up.
         for (const submission of row.pending) {
           const settled = await tx.submission(submission as SubmissionId);
+          // One that was taken back from the queue was never placed, and has no entry.
+          if (settled?.status === "done" || (settled?.status === "unanswered" && settled.entry !== undefined))
+            ended = true;
           // An answer to a prompt, or to Resume, which asks without one.
           if (settled?.status === "done" && settled.type !== "write") {
             const message = (await tx.entry(AssistantEntry, settled.answer))?.model?.[0];
@@ -1804,6 +1857,8 @@ export async function openEngine({
         await storeThread(tx, next);
       });
       if (!same(next, row)) keepThread(next);
+      // The plan ends with its reply: the next prompt's may have none.
+      if (ended) steps.delete(id);
       return text;
     });
     const first = untitled.get(id);
@@ -1867,6 +1922,7 @@ export async function openEngine({
    *   answer the call has already got counts before either: a command that was declined does not run because the
    *   project came to allow it meanwhile.
    * - `ask_user` runs: it touches nothing, and waits for the user by itself.
+   * - `plan` runs: it touches nothing.
    * - `skill` runs: it reads a listed skill's `SKILL.md` alone, which it judges itself as the list does (`loadSkill`):
    *   never a file of the data folder, and in the thread's folder only what is in it. The user put their own skills
    *   where they are, as they put the data folder's AGENTS.md.
@@ -1881,8 +1937,7 @@ export async function openEngine({
     answered: (key: string) => Promise<SignalState<{ decision: Decision }> | undefined>,
     wasDeclined: () => Promise<boolean>,
   ): Promise<Verdict> {
-    if (tool === "ask_user" || tool === "skill" || tool === "web_search" || tool === "web_fetch")
-      return { kind: "run" };
+    if (["ask_user", "plan", "skill", "web_search", "web_fetch"].includes(tool)) return { kind: "run" };
     // A call that was declined stays declined, whatever it would reach now: a path that leads into the folder since,
     // or a command that the project came to allow, does not undo the user's answer.
     if (await wasDeclined()) return { kind: "block", reason: declined };
@@ -2053,6 +2108,13 @@ export async function openEngine({
       });
       keepThread(next);
     });
+  }
+
+  /** Notes the step that is under way by a plan, for `step`. */
+  function planned(id: string, all: readonly Step[]) {
+    const active = all.find((step) => step.state === "active");
+    if (active) steps.set(id, active.title);
+    else steps.delete(id);
   }
 
   /** Takes a call out of those that wait in its thread. */
@@ -2708,6 +2770,7 @@ export async function openEngine({
 
     asked: (id) => thread(id).waiting.findLast((one) => one.kind === "permission" && !one.declined)?.entry,
     doing: (id) => running.get(id)?.values().next().value,
+    step: (id) => steps.get(id),
 
     subscribeDoing(listener) {
       doingListeners.add(listener);

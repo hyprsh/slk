@@ -38,9 +38,10 @@ Code, API and UI use these words. Never use "session".
 
 ## Tools, web & prompt budget
 
-- **Fixed tool set:** `read`, `write`, `edit`, `bash`, `ask_user`, `skill`, `web_search`, `web_fetch`. No plugins or MCP in `v0.1`.
+- **Fixed tool set:** `read`, `write`, `edit`, `bash`, `ask_user`, `plan`, `skill`, `web_search`, `web_fetch`. No plugins or MCP in `v0.1`.
 - **Commands (`bash`):** 120 s default timeout, 600 s max, `/dev/null` stdin. Each command runs in its own process group, which slk kills on completion, timeout, Stop, or host exit (no background processes until `v0.5`). Active command PGIDs are noted in `<home>/running` and reaped on startup after `kill -9`.
-- **Crash recovery:** `read`, `ask_user`, `web_search`, and `web_fetch` are replay-safe (`replay: "safe"`). `bash`, `edit`, and `write` are never re-run after an interruption; the model is told what happened (with output committed so far) and decides. Crash loops stop at pi-durable's retry/restart limits.
+- **Plans:** each call of `plan` has the whole list of steps, so the last one of a reply that did not fail is its plan, stored with the reply and read with `stepsOf` (`host/calls.ts`). The host keeps only the step under way, in memory, for the Live Activity.
+- **Crash recovery:** `read`, `ask_user`, `plan`, `web_search`, and `web_fetch` are replay-safe (`replay: "safe"`). `bash`, `edit`, and `write` are never re-run after an interruption; the model is told what happened (with output committed so far) and decides. Crash loops stop at pi-durable's retry/restart limits.
 - **Image worker:** `host/image-worker.ts` is an explicit entry point with embedded `@earendil-works/pi-images` WASM. It imports an unexported pi-durable internal file, so it must be re-verified on every engine upgrade; it never silently falls back to main-thread resizing (which blocks for ~120 ms).
 - **Web tools (`host/web.ts`):** `web_search` and `web_fetch` each run as a separate low-effort request to the thread's own model using the provider's native web tool (injected via `onPayload`), returning the text answer with source URLs. They do not run inside the main turn because pi-ai drops provider-native tool state between turns; running on the thread's own model ensures the provider supports it, and low effort avoids multi-minute thinking stalls. Neither asks permission because requests go only to the active provider and never touch `localhost`.
 - **Prompt budget & labels:** slk's own prompt (short rich-Markdown lines placed *before* `AGENTS.md` so user/project instructions win) stays under 500 tokens, and under 2,000 tokens including tool definitions and the bounded skill list — enforced in tests. A built-in `house-style` skill (`host/house-style.md`) loads on demand for long write-ups and can be overridden by a user or project skill of the same name. Activity labels and section titles cost zero extra model calls; only thread titles make a single cheap-model call after the first reply.
@@ -106,7 +107,7 @@ KB and MB are decimal (`bytes / 1000`, `bytes / 1e6`). Measured on Apple M5 Pro 
 | Chunk on wire after commit (p95, 8 threads × 2 clients) | < 5 ms | ~1.1 ms |
 | Event-loop delay, 8 threads streaming (p99) | < 3 ms | ~0.9 ms (13–14 ms spike on 4 MB image commit) |
 | slk's own system prompt | < 500 tokens | ~215 tokens |
-| System prompt + tools (+ bounded skill list) | < 2,000 tokens | ~1,107 tokens (~1,656 with 200 skills; the tools of #38 and #30 need about 300) |
+| System prompt + tools (+ bounded skill list) | < 2,000 tokens | ~1,267 tokens (~1,817 with 200 skills; the tool of #30 needs about 150) |
 | First-paint JS (brotli) | < 100 KB | ~94.2 KB |
 | Warm open to cached transcript (100 entries) | < 300 ms | ~105–120 ms |
 | Composer keystroke main-thread work (p95, 5k chars) | < 8 ms | ~4.7 ms |

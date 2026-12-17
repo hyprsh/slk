@@ -1,7 +1,7 @@
 // The words for what the agent did with its tools (web/activity.ts and host/calls.ts): the line that counts a run of calls, the line
 // while one is under way, what counts as a run of tests, and the lines of a diff.
 import { expect, test } from "bun:test";
-import { describe, isTestRun, kindOf } from "../host/calls.ts";
+import { describe, isTestRun, kindOf, stepsOf } from "../host/calls.ts";
 import { changed, diffOf, lineCount, summarize, working, written } from "../web/activity.ts";
 import type { Call } from "../web/transcript.ts";
 
@@ -180,6 +180,8 @@ test("a call is described by its tool and what it is about, in the present until
   expect(describe(bash("bun test", "running"))).toBe("Running bun test");
   expect(describe(bash("bun test"))).toBe("Ran bun test");
   expect(describe(call("fly", {}, "running"))).toBe("Calling fly");
+  expect(describe(call("plan", {}, "pending"))).toBe("Planning the steps");
+  expect(describe(call("plan", {}))).toBe("Planned the steps");
   // A command is one line, and not a long one.
   expect(describe(bash("  cd app &&\n  bun test  ", "running"))).toBe("Running cd app && bun test");
   const long = describe(bash(`echo ${"word ".repeat(40)}`, "running"));
@@ -189,6 +191,19 @@ test("a call is described by its tool and what it is about, in the present until
   expect(describe(call("read", {}, "pending"))).toBe("Reading a file");
   expect(describe(call("write", {}, "pending"))).toBe("Writing a file");
   expect(describe(call("bash", {}, "pending"))).toBe("Running a command");
+});
+
+test("the steps of a plan are read from its call, also while the model still writes it", () => {
+  expect(stepsOf({})).toEqual([]);
+  expect(stepsOf({ steps: "one" })).toEqual([]);
+  const steps = [
+    { title: " Read\n the notes ", state: "done", file: " a.ts " },
+    { title: "Build", state: "?" },
+  ];
+  expect(stepsOf({ steps: [...steps, { state: "open" }, { title: " " }, null, "x"] })).toEqual([
+    { title: "Read the notes", state: "done", file: "a.ts" },
+    { title: "Build", state: "open", file: null },
+  ]);
 });
 
 test("the web: a search by its query, a page by its address, and both counted", () => {

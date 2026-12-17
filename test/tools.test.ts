@@ -4,8 +4,9 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { stepsOf } from "../host/calls.ts";
 import type { Thread } from "../host/contract.ts";
-import { liveOf } from "../web/sync.ts";
+import { answerOf, liveOf, type ToolCall } from "../web/sync.ts";
 import { start } from "./engine.ts";
 import { png } from "./png.ts";
 import { newFolder, until } from "./host.ts";
@@ -47,6 +48,13 @@ const results = (host: Host) =>
     .at(-1)!
     .messages.filter((message) => message.role === "tool")
     .map(textOf);
+
+/** The arguments of the last call of `plan` in a thread's view, as the page finds them. */
+const lastPlan = ({ view }: Awaited<ReturnType<Host["watch"]>>) =>
+  view.items
+    .flatMap((item) => (item.kind === "entry" && item.entry.kind === "pi.assistant" ? item.entry.model! : []))
+    .flatMap((message) => answerOf(message))
+    .findLast((part) => typeof part !== "string" && part.name === "plan") as ToolCall;
 
 const alive = (pid: number) => {
   try {
@@ -143,6 +151,39 @@ test("a call that fails gives the model the error, and the work goes on", async 
   expect(unknown).toContain("[error] Tool fly is not available");
 });
 
+test("a plan is kept with its reply, without asking, and outlives a stop and the host", async () => {
+  await using first = await start();
+  // Not "Allow all": a plan touches nothing.
+  const thread = await first.thread(await first.project("One"));
+  const steps = [
+    { title: "Read the notes", state: "done" },
+    { title: "Build the entry view", state: "active", file: "src/entry.ts" },
+    { title: "Test it", state: "open" },
+  ];
+  const held = Promise.withResolvers<void>();
+  const bad = [call("plan", { steps: [] }), call("plan", { steps: [{ title: " ", state: "open" }] })];
+  first.provider.script(...bad, call("plan", { steps }), { chunks: ["I begin", held.promise] });
+  await first.sync.send(thread.id, "Build it");
+  await until(
+    () => first.requests().length,
+    (asked) => asked === 4,
+  );
+  const [empty, untitled, shown] = results(first);
+  for (const refused of [empty, untitled]) expect(refused).toContain("[error] ");
+  expect(shown).toBe("Shown.");
+  await first.sync.stopThread(thread.id);
+  await first.row(thread, (row) => row.state === "stopped");
+  held.resolve();
+  await first.stop({ keep: true });
+  await using second = await start({ folder: first.folder });
+  const { args } = lastPlan(await second.watch(thread.id));
+  expect(stepsOf(args)).toEqual([
+    { title: "Read the notes", state: "done", file: null },
+    { title: "Build the entry view", state: "active", file: "src/entry.ts" },
+    { title: "Test it", state: "open", file: null },
+  ]);
+});
+
 test("the model is told the tools in less than 2,000 tokens, with slk's own prompt", async () => {
   await using host = await start();
   const thread = await host.thread(await host.project("One", allowAll));
@@ -154,6 +195,7 @@ test("the model is told the tools in less than 2,000 tokens, with slk's own prom
     "edit",
     "bash",
     "ask_user",
+    "plan",
     "skill",
     "web_search",
     "web_fetch",
