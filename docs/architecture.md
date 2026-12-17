@@ -87,7 +87,7 @@ Code, API and UI use these words. Never use "session".
 ## Toolchain, verification & budgets
 
 - **Toolchain:** pinned Bun canary (`./node_modules/.bin/bun`) for install, format, lint, typecheck, test, bundle, and compile.
-- **Executables:** release binary is `bun compile --production --trim --trim-locales=en --disallow-code-generation-from-strings` with embedded brotli-only client assets (read lazily from `/$bunfs/`, decompressed on demand for non-brotli callers). Compiler slow-path gate fails on warnings, not notes.
+- **Executables:** release binary is `bun compile --production --trim --trim-locales=en --disallow-code-generation-from-strings --no-compile-function-source` with embedded brotli-only client assets (read lazily from `/$bunfs/`, decompressed on demand for non-brotli callers). `fn.toString()` gives no source there, unlike when run from source, so nothing may rely on it. Compiler slow-path gate fails on warnings, not notes.
 - **Verification & CI:** `bun run verify` runs change-based verification (`scripts/verify.ts`, `scripts/test-select.ts`): parallel static checks (`fmt`, type-aware/import-boundary `lint --max-warnings=0`, `check`, `knip`), build + startup/idle-memory budget gates (`scripts/measure.ts --gate`) only when build inputs changed, and only affected tests against `dist/slk` (`scripts/test.ts`, ordered slowest-first). `bun run verify:all` / `bun run test:all` run the full suite unconditionally plus a source-mode smoke check. `bun run measure` runs the full quiet-machine budget suite. GitHub Actions (`.github/workflows/ci.yml`) skips pure docs/non-TS iOS pushes via `paths-ignore`, cancels superseded runs on `main` and PRs, runs a fast `plan` + `static`/unit job on `ubuntu-latest`, runs affected host and sharded Chrome tests in parallel on `macos-15`, and runs a nightly full `--all` safety net when `main` changed in the last 24h (with on-demand timing/memory budgets in `.github/workflows/measure.yml`).
 
 ### Budgets
@@ -99,13 +99,13 @@ KB and MB are decimal (`bytes / 1000`, `bytes / 1e6`). Measured on Apple M5 Pro 
 | Cold start, exec to listening | < 20 ms | ~13.0 ms (19.6 ms with 3 leftover commands; 20–21 ms on a busier Mac) |
 | Idle memory, no threads | < 40 MB | ~37.6 MB |
 | Extra idle thread | < 3 MB | ~1.4 MB |
-| Release binary | < 80 MB | ~78.6 MB (HTTP/2 for APNs: ~1.4 MB left) |
+| Release binary | < 80 MB | ~75.0 MB |
 | Engine overhead to first token | < 5 ms | ~0.7 ms (with wire) |
 | Engine overhead per streamed chunk (p95) | < 2 ms | ~0.5 ms (with wire) |
 | Chunk on wire after commit (p95, 8 threads × 2 clients) | < 5 ms | ~1.1 ms |
 | Event-loop delay, 8 threads streaming (p99) | < 3 ms | ~0.9 ms (13–14 ms spike on 4 MB image commit) |
 | slk's own system prompt | < 500 tokens | ~215 tokens |
-| System prompt + tools (+ bounded skill list) | < 2,000 tokens | ~1,320 tokens (~1,978 with 200 skills) |
+| System prompt + tools (+ bounded skill list) | < 2,000 tokens | ~1,107 tokens (~1,656 with 200 skills; the tools of #38 and #30 need about 300) |
 | First-paint JS (brotli) | < 100 KB | ~94.2 KB |
 | Warm open to cached transcript (100 entries) | < 300 ms | ~105–120 ms |
 | Composer keystroke main-thread work (p95, 5k chars) | < 8 ms | ~4.7 ms |

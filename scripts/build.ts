@@ -201,6 +201,8 @@ try {
     "--trim",
     "--trim-locales=en",
     "--disallow-code-generation-from-strings",
+    // 3.7 MB of source that only `fn.toString()` would read.
+    "--no-compile-function-source",
     "--explain=json",
   ]);
 } finally {

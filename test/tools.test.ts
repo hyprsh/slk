@@ -250,8 +250,7 @@ test("the model is told how long a command may run: 2 minutes, or as long as its
   const thread = await host.thread(await host.project("One", allowAll));
   await host.ask(thread, "Hello", "Hi.");
   const told = JSON.stringify((host.requests()[0]!.tools as { function: { name: string } }[])[3]);
-  expect(told).toContain("It is killed after 120 seconds, or after `timeout` seconds, at most 600.");
-  expect(told).toContain("Timeout in seconds (default 120, at most 600)");
+  expect(told).toContain("Seconds until it is killed (default 120, at most 600)");
 });
 
 test("a command is killed when its time is up: the usual time, the time its call asks for, and never more than the most", async () => {

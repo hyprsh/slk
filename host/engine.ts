@@ -743,6 +743,9 @@ type Gate = {
  * is up and when the thread is stopped. It keeps the end of the output for the model, 2,000 lines or 50 KB, says in
  * the result when there was more, and where the whole of it is. `read` alone runs again after a crash.
  *
+ * The descriptions of all four are slk's, and the parameters of `bash` and `edit`: each of pi-durable's rules once, for
+ * the prompt's budget.
+ *
  * `ask_user` is slk's own (`askUser`), and touches nothing. So is `skill` (`loadSkill`), which reads a listed skill's
  * `SKILL.md` and nothing else.
  */
@@ -759,16 +762,16 @@ const tools = (
     wraps: [
       wrapTool(createBashTool(), (bash) => ({
         ...bash,
-        description: `Execute a bash command in the current working directory. Returns combined stdout and stderr, truncated to the last 2000 lines or 50KB; if truncated, the full output is saved to a temp file. The command gets no input. It is killed after ${usual} seconds, or after \`timeout\` seconds, at most ${most}. Background processes it leaves are killed when it ends. The user may be asked to allow the command first.`,
+        description: `Run a bash command in the current working directory. Returns stdout and stderr together, cut to the last 2000 lines or 50KB; if cut, the full output is in a temp file. The command gets no input. Background processes it leaves are killed when it ends. The user may be asked to allow the command first.`,
         parameters: {
           type: "object",
           properties: {
-            command: { type: "string", description: "Bash command to execute" },
+            command: { type: "string" },
             description: {
               type: "string",
               description: "What the command does and why, in one short sentence for the user",
             },
-            timeout: { type: "number", description: `Timeout in seconds (default ${usual}, at most ${most})` },
+            timeout: { type: "number", description: `Seconds until it is killed (default ${usual}, at most ${most})` },
           },
           required: ["command", "description"],
         } as unknown as typeof bash.parameters,
@@ -790,6 +793,8 @@ const tools = (
       // are pi-durable's default, which runs nothing again: the model is told that the call was interrupted.
       wrapTool(createReadTool(), (read) => ({
         ...read,
+        description:
+          "Read a text file or an image (jpg, png, gif, webp, bmp). Text is cut at 2000 lines or 50KB, whichever comes first: to get the rest, continue with offset.",
         replay: "safe",
         execute: async (args, api, context) => {
           await gate.run("read", args, api, context);
@@ -800,6 +805,7 @@ const tools = (
       // patch pi-durable gives, and a write what its environment found in the file as it wrote it.
       wrapTool(createWriteTool(), (write) => ({
         ...write,
+        description: "Write a file: creates it and its parent directories, or overwrites it.",
         execute: async (args, api, context) => {
           const env = threadEnv(api);
           try {
@@ -824,6 +830,23 @@ const tools = (
       })) as unknown as Wrap,
       wrapTool(createEditTool(), (edit) => ({
         ...edit,
+        description:
+          "Replace exact text in a file. Every oldText is matched against the original file, not incrementally: it must occur exactly once there, and edits must not overlap. Merge changes to the same or nearby lines into one edit, but do not include large unchanged regions to connect distant changes.",
+        parameters: {
+          type: "object",
+          properties: {
+            path: { type: "string", description: "Path to the file to edit (relative or absolute)" },
+            edits: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: { oldText: { type: "string" }, newText: { type: "string" } },
+                required: ["oldText", "newText"],
+              },
+            },
+          },
+          required: ["path", "edits"],
+        } as unknown as typeof edit.parameters,
         execute: async (args, api, context) => {
           const env = threadEnv(api);
           try {

@@ -169,8 +169,8 @@ export function skillsOf(folder: string, home: string): Skill[] {
   return list;
 }
 
-/** The most characters of skills' lines in the system prompt: about 675 tokens, within the 2,000-token budget. */
-const mostListed = 2700;
+/** The most characters of skills' lines in the system prompt: about 575 tokens, within the 2,000-token budget. */
+const mostListed = 2300;
 
 /**
  * The list of skills in the system prompt: a line for each, its name and its description, cut to 100 characters, as
