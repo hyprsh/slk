@@ -348,7 +348,7 @@ To settle: what it shows (turns, changes, compaction points, forks) and whether 
 
 ## Planned
 
-Features for `v0.3` and later without a section of their own yet. What is left for `v0.2` is in its GitHub milestone.
+Features for `v0.3` and later without a section of their own yet.
 
 | Feature | Milestone | Issue | Note |
 | --- | --- | --- | --- |

@@ -96,7 +96,7 @@ KB and MB are decimal (`bytes / 1000`, `bytes / 1e6`). Measured on Apple M5 Pro 
 
 | Metric | Budget | Current |
 | --- | --- | --- |
-| Cold start, exec to listening | < 20 ms | ~13.6 ms (18.9 ms with leftover commands) |
+| Cold start, exec to listening | < 20 ms | ~13.5 ms (19–21 ms with 3 leftover commands) |
 | Idle memory, no threads | < 40 MB | ~37.6 MB |
 | Extra idle thread | < 3 MB | ~0.9 MB |
 | Release binary | < 80 MB | ~78.6 MB (HTTP/2 for APNs: ~1.4 MB left) |
@@ -106,7 +106,7 @@ KB and MB are decimal (`bytes / 1000`, `bytes / 1e6`). Measured on Apple M5 Pro 
 | Event-loop delay, 8 threads streaming (p99) | < 3 ms | ~0.9 ms (13–14 ms spike on 4 MB image commit) |
 | slk's own system prompt | < 500 tokens | ~215 tokens |
 | System prompt + tools (+ bounded skill list) | < 2,000 tokens | ~1,320 tokens (~1,978 with 200 skills) |
-| First-paint JS (brotli) | < 100 KB | ~93.0 KB |
+| First-paint JS (brotli) | < 100 KB | ~94.2 KB |
 | Warm open to cached transcript (100 entries) | < 300 ms | ~105–120 ms |
 | Composer keystroke main-thread work (p95, 5k chars) | < 8 ms | ~3.0–4.0 ms |
 | Navigation filter keystroke (p95, 200 threads) | < 8 ms | ~4.2–5.7 ms |
