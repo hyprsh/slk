@@ -18,6 +18,7 @@ const row = (id: string, change: Partial<Thread> = {}): Thread => ({
   lastLine: "",
   unread: false,
   pinned: false,
+  issues: [],
   archived: false,
   ...change,
 });

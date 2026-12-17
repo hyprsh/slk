@@ -354,7 +354,7 @@ Features for `v0.3` and later without a section of their own yet.
 | Feature | Milestone | Issue | Note |
 | --- | --- | --- | --- |
 | Worktrees | `v0.3` | #40 | A thread in its own git worktree; removes the two-threads limit. The host makes them (`docs/architecture.md`); the choice in the composer is missing |
-| GitHub issues | `v0.3` | #44 | List a project's open issues and start a thread on one. The host lists them with its `gh` (`issues`); the page is missing. The agent reads the issue and opens pull requests itself, with `gh` as a command that asks |
+| GitHub issues | `v0.3` | #44 | List a project's open issues and start a thread on one, without switching apps: what each is about, its newest comments, what blocks it, its pull requests, and the threads that work on it (`Thread.issues`). The host lists them with its `gh` (`issues`); the screens are missing. The agent reads the issue and opens pull requests itself, with `gh` as a command that asks |
 | Interactive widgets in replies | `v0.5` | #52 | Charts, diagrams and more, drawn from data |
 | Generate and edit images | `v0.5` | #90 | With any connected provider that can |
 

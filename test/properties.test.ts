@@ -35,6 +35,7 @@ function makeThread(id: string, state: ThreadState, waitsFor: WaitsFor[], unread
     waitsFor,
     failure: null,
     pinned: false,
+    issues: [],
     archived,
     unread,
     lastLine: "",

@@ -385,6 +385,7 @@ test("creates threads in a project and lists them: all, of a project, and the ar
     unread: false,
     pinned: false,
     archived: false,
+    issues: [],
   });
   expect(first.activity).toBeGreaterThanOrEqual(before);
   const second = await host.thread(one);

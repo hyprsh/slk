@@ -117,7 +117,7 @@ import { changeOf } from "./change.ts";
 import { branchOf, counted, fileOf, folderChanges, folderFile, type OwnChange, writeDetails } from "./changes.ts";
 import { callKey, envPath, isDataFile, realTarget, toolPath, within } from "./gate.ts";
 import { workerImages } from "./images.ts";
-import { issuesOf } from "./issues.ts";
+import { issuesIn, issuesOf } from "./issues.ts";
 import { logError } from "./log.ts";
 import { filesIn, picture } from "./pictures.ts";
 import type { Providers } from "./providers.ts";
@@ -392,8 +392,11 @@ class ThreadRow {
     public failure: Failure | null,
   ) {}
 
+  /** Not among the arguments: the compiler keeps 16 of them in the fast path. */
+  issues: number[] = [];
+
   copy() {
-    return new ThreadRow(
+    const copy = new ThreadRow(
       this.id,
       this.project,
       this.folder,
@@ -411,6 +414,8 @@ class ThreadRow {
       this.waiting,
       this.failure,
     );
+    copy.issues = this.issues;
+    return copy;
   }
 }
 
@@ -1634,27 +1639,27 @@ export async function openEngine({
         declined: one.declined === true,
       });
     }
-    threads.set(
+    const row = new ThreadRow(
       id,
-      new ThreadRow(
-        id,
-        String(value.project),
-        String(value.folder),
-        String(value.title),
-        String(value.model.provider),
-        String(value.model.id),
-        String(value.effort) as Effort,
-        String(value.state) as ThreadState,
-        Number(value.activity),
-        String(value.lastLine),
-        value.unread === true,
-        value.pinned === true,
-        value.archived === true,
-        pending,
-        waiting,
-        failureStored(value.failure, String(value.state)),
-      ),
+      String(value.project),
+      String(value.folder),
+      String(value.title),
+      String(value.model.provider),
+      String(value.model.id),
+      String(value.effort) as Effort,
+      String(value.state) as ThreadState,
+      Number(value.activity),
+      String(value.lastLine),
+      value.unread === true,
+      value.pinned === true,
+      value.archived === true,
+      pending,
+      waiting,
+      failureStored(value.failure, String(value.state)),
     );
+    // A row from before there were any has none.
+    row.issues = (value.issues ?? []).map(Number);
+    threads.set(id, row);
   }
 
   const listeners = new Set<() => void>();
@@ -1753,6 +1758,7 @@ export async function openEngine({
     unread: row.unread,
     pinned: row.pinned,
     archived: row.archived,
+    issues: [...row.issues],
   });
   function thread(id: string) {
     const row = threads.get(id);
@@ -1837,6 +1843,7 @@ export async function openEngine({
             [],
             null,
           );
+          if (from) row.issues = from.thread.issues;
           await storeThread(tx, row);
           if (!from) return;
           // The time until now is not the reply's: it goes on as a resumed one does.
@@ -2485,7 +2492,10 @@ export async function openEngine({
         // Refused before anything is stored, and nothing creates the folder again.
         if (!isFolder(next.folder)) throw new Error(`This thread's folder is missing: ${next.folder}`);
         const first = next.title === "";
-        if (first) next.title = shorten(prompt, 80);
+        if (first) {
+          next.title = shorten(prompt, 80);
+          next.issues = issuesIn(prompt);
+        }
         // A thread that waits for the user goes on waiting: the prompt is a follow-up. One that failed works again.
         if (next.state !== "waiting") next.state = "working";
         next.failure = null;

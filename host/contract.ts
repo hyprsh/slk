@@ -350,8 +350,30 @@ export type FileList = { files: string[]; more: boolean };
  */
 export type NewWorktree = { branch: string; folder: string; from: string | null };
 
-/** An open issue of a project's repository on GitHub. Others may have written its title. `updatedAt` is an ISO time. */
-export type Issue = { number: number; title: string; url: string; updatedAt: string };
+/**
+ * An open issue of a project's repository on GitHub. Others may have written all of its texts, which are Markdown where
+ * they are a `body`. Times are ISO times. A text that was cut ends in `…`.
+ */
+export type Issue = {
+  number: number;
+  title: string;
+  url: string;
+  updatedAt: string;
+  /** The GitHub name of who opened it. */
+  author: string;
+  /** At most 10,000 characters. */
+  body: string;
+  labels: string[];
+  /** GitHub names. */
+  assignees: string[];
+  /** The open issues that block it, as GitHub has them (not what a text says), also of other repositories. */
+  blockedBy: { number: number; title: string; url: string }[];
+  /** The pull requests that close it once they are merged. */
+  pulls: { number: number; url: string }[];
+  /** How many comments it has, and the newest 10, oldest first, each at most 4,000 characters. */
+  commented: number;
+  comments: { author: string; at: string; body: string }[];
+};
 
 /** One conversation with the agent, as a row of a list shows it. */
 export type Thread = {
@@ -379,6 +401,11 @@ export type Thread = {
   pinned: boolean;
   /** An archived thread is in no list but the archive. */
   archived: boolean;
+  /**
+   * The GitHub issues that its first prompt names, by number, at most 10: those whose links are in it, or without a
+   * link, each `#44`. An `Issue` with such a number is what the thread works on, or worked on.
+   */
+  issues: number[];
 };
 
 /**
