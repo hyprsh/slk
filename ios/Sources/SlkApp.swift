@@ -3,8 +3,9 @@
 // Duo's status column, the app draws its native vertical rail ordered per Apple's Designing for iPhone Duo HIG:
 // primary navigation at top (Back or Threads sidebar toggle), vertical gap, then the prioritized action capsule
 // (Review changes, New thread, and `…` overflow), hiding cleanly while the on-screen keyboard is up (#62, #73).
-// Links that leave the host open in Safari. Notifications are APNs (docs/architecture.md).
+// Links that leave the host open over the page (#82). Notifications are APNs (docs/architecture.md).
 import Network
+import SafariServices
 import SwiftUI
 import UserNotifications
 import WebKit
@@ -199,6 +200,8 @@ final class Shell {
   /// Opens a thread the host named in a notification.
   func open(thread: String) {
     guard thread.range(of: "^[A-Za-z0-9_-]{1,100}$", options: .regularExpression) != nil else { return }
+    // Not under a link's page (Links).
+    webView.window?.rootViewController?.dismiss(animated: true)
     webView.load(URLRequest(url: Self.host.appending(path: "thread/\(thread)")))
   }
 
@@ -349,9 +352,23 @@ extension Color {
   static let pass = Color(red: 0x31 / 255, green: 0x89 / 255, blue: 0x61 / 255)
 }
 
-/** Keeps the host's pages in the shell, tells a new page the rail's side, and hands every other link to the system. */
+/** Keeps the host's pages in the shell, tells a new page the rail's side, and opens every other link outside it. */
 final class Links: NSObject, WKNavigationDelegate, WKUIDelegate {
   weak var shell: Shell?
+
+  /**
+   * Opens a link that leaves the host: a web address in the app that claims it, else in Safari's view over the page
+   * (#82), and anything else, as `mailto:`, by the system. Settings' links go to Safari itself: a provider's sign-in
+   * wants the accounts that are signed in there, and may end on a page that does not load, whose address is copied.
+   */
+  private func open(_ url: URL, from webView: WKWebView) {
+    guard url.scheme == "https" || url.scheme == "http", webView.url?.path() != "/settings" else {
+      return UIApplication.shared.open(url)
+    }
+    UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { opened in
+      if !opened { webView.window?.rootViewController?.present(SFSafariViewController(url: url), animated: true) }
+    }
+  }
 
   func webView(
     _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -360,7 +377,7 @@ final class Links: NSObject, WKNavigationDelegate, WKUIDelegate {
     guard let url = action.request.url, action.navigationType == .linkActivated, url.host != Shell.host.host else {
       return decisionHandler(.allow)
     }
-    UIApplication.shared.open(url)
+    open(url, from: webView)
     decisionHandler(.cancel)
   }
 
@@ -389,7 +406,7 @@ final class Links: NSObject, WKNavigationDelegate, WKUIDelegate {
     _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
     windowFeatures: WKWindowFeatures
   ) -> WKWebView? {
-    if let url = action.request.url { UIApplication.shared.open(url) }
+    if let url = action.request.url { open(url, from: webView) }
     return nil
   }
 }

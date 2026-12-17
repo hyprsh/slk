@@ -143,6 +143,46 @@ final class DuoDrill: XCTestCase {
     XCTAssertTrue(written.contains(command), "the chosen \(command) is in the field, which has \(written)")
   }
 
+  /**
+   * A link to the web opens over the thread, and closing it leaves the reader's place and the draft as they were; what
+   * is no web address is the system's (#82). Wants a thread with links "the map" (https) and "the hut" (mailto).
+   */
+  func testLinks() throws {
+    let link = try XCTUnwrap(ProcessInfo.processInfo.environment["SLK_LINK"], "TEST_RUNNER_SLK_LINK")
+    XCUIDevice.shared.hinge?.angle = 180
+    XCUIDevice.shared.orientation = .portrait
+    launch(link)
+    let page = app.webViews.firstMatch
+    let message = page.descendants(matching: .any)
+      .matching(NSPredicate(format: "label == 'Message' OR placeholderValue BEGINSWITH 'Ask'")).firstMatch
+    XCTAssertTrue(message.waitForExistence(timeout: 20))
+    sleep(2)
+    message.tap()
+    app.typeText("A draft")
+    page.swipeDown()
+    page.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.2)).tap()
+    sleep(2)
+    let draft = message.value as? String
+    let map = try XCTUnwrap(page.links.matching(identifier: "the map").allElementsBoundByIndex.first { $0.isHittable })
+    let at = map.frame
+    record("l1-thread")
+    map.tap()
+    let close = app.buttons.matching(NSPredicate(format: "label IN {'Done', 'Close'}")).firstMatch
+    XCTAssertTrue(close.waitForExistence(timeout: 10), "the page over the thread")
+    XCTAssertEqual(app.state, .runningForeground)
+    record("l2-page")
+    // By its place: a tap on the element itself does not reach Safari's process on every iPhone.
+    close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    sleep(2)
+    record("l3-back")
+    XCTAssertFalse(close.exists, "the page is closed")
+    XCTAssertEqual(map.frame, at, "what was read stays in place")
+    XCTAssertEqual(message.value as? String, draft, "the draft")
+    let hut = try XCTUnwrap(page.links.matching(identifier: "the hut").allElementsBoundByIndex.first { $0.isHittable })
+    hut.tap()
+    XCTAssertFalse(close.waitForExistence(timeout: 3), "an email address is not a page")
+  }
+
   func testDrill() throws {
     if XCUIDevice.shared.hinge == nil { throw XCTSkip("no hinge: not a Duo") }
     let link = try XCTUnwrap(ProcessInfo.processInfo.environment["SLK_LINK"], "TEST_RUNNER_SLK_LINK")
