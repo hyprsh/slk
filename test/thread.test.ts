@@ -557,6 +557,57 @@ test("new text does not move what is read: at the end the view follows, anywhere
   expect(await jump.count()).toBe(0);
 }, 20_000);
 
+test("the view stays at the end when the browser moves it, as it does when the keyboard closes while a prompt arrives", async () => {
+  await using engine = await start();
+  const thread = await threadOf(engine);
+  for (const name of ["One", "Two"]) await engine.ask(thread, `Prompt ${name}`, long(name));
+  const page = await newPage(browser);
+  // The slide of a thread that opens, slowed down so that it is under way until the test ends it.
+  await page.addInitScript(`
+    const slow = new CSSStyleSheet();
+    slow.replaceSync("[data-view], [data-view] * { animation-duration: 60s !important }");
+    document.adoptedStyleSheets = [slow];
+  `);
+  await page.goto(`${engine.url}/thread/${thread.id}#token=${engine.token}`);
+  await title(page, 2, "Prompt Two").waitFor();
+  await atEnd(page);
+  /** Runs `change`, which moves the view, and lets the thread grow before the page hears of that scroll. */
+  const moved = async (change: string) => {
+    await page.evaluate(`new Promise((done) => {
+      const view = document.querySelector("[data-view]");
+      const last = view.querySelector("article").lastElementChild;
+      ${change};
+      view.scrollTop;
+      last.style.minHeight = last.offsetHeight + 500 + "px";
+      requestAnimationFrame(() => requestAnimationFrame(done));
+    })`);
+    expect((await place(page)).fromEnd).toBeLessThan(2);
+  };
+  await moved("for (const slide of document.getAnimations()) slide.finish()");
+  // The height that the on-screen keyboard leaves (web/composer.tsx), and then all of it.
+  await page.evaluate(`document.documentElement.style.setProperty("--view-height", "400px")`);
+  await atEnd(page);
+  await moved(`document.documentElement.style.removeProperty("--view-height")`);
+  // The reader's own scroll ends it, also when the view gets taller and the thread grows at that moment.
+  await page.evaluate(`document.documentElement.style.setProperty("--view-height", "500px")`);
+  await atEnd(page);
+  await page.evaluate(`new Promise((done) => {
+    const view = document.querySelector("[data-view]");
+    document.documentElement.style.setProperty("--view-height", "520px");
+    view.scrollTop -= 300;
+    view.querySelector("article").lastElementChild.style.minHeight = "3000px";
+    requestAnimationFrame(() => requestAnimationFrame(done));
+  })`);
+  expect((await place(page)).fromEnd).toBeGreaterThan(300);
+  await page.getByRole("button", { name: "Jump to latest" }).waitFor();
+  // Back at the end after the thread got shorter, the reader can leave it again.
+  await page.evaluate(`document.querySelector("article").lastElementChild.style.minHeight = ""`);
+  await scrollBy(page, 10_000);
+  await atEnd(page);
+  await scrollBy(page, -300);
+  expect((await place(page)).fromEnd).toBeGreaterThan(290);
+});
+
 test("under a reply, the pointer or the keyboard shows a button that copies its Markdown, the time, and how long it took", async () => {
   await using engine = await start();
   const thread = await threadOf(engine);

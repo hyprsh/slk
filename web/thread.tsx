@@ -80,13 +80,18 @@ function keepPlace(view: HTMLElement, content: HTMLElement, tell: (place: Place)
   /** Whether the view is at the end, where it stays. A thread opens at its end. */
   let following = true;
   /**
-   * Where the view was put to stay at the end. The event that tells of that scroll may come after the content has
-   * grown again, by what was drawn between two frames: it is no scroll of the reader's, and the view stays at the end.
+   * Where the view was put to stay at the end, and its heights then. The event that tells of that scroll may come after
+   * the content has grown again, by what was drawn between two frames: it is no scroll of the reader's, and the view
+   * stays at the end.
    */
-  let placed = -1;
+  let placed = { top: -1, client: 0, all: 0 };
   /** Otherwise the child of the content that is held in place, how far below the view's top it is, and the scroll position then. */
   let held: { child: Element; top: number; scrolled: number } | undefined;
   const fromEnd = () => view.scrollHeight - view.scrollTop - view.clientHeight;
+  function placeAtEnd() {
+    view.scrollTop = view.scrollHeight;
+    placed = { top: view.scrollTop, client: view.clientHeight, all: view.scrollHeight };
+  }
   const below = (element: Element) => element.getBoundingClientRect().top - view.getBoundingClientRect().top;
   /** Of elements one under the other, the first that begins at `line` under the view's top or below it, as its index. */
   function firstFrom(elements: ArrayLike<Element>, line: number) {
@@ -133,10 +138,7 @@ function keepPlace(view: HTMLElement, content: HTMLElement, tell: (place: Place)
   }
   // After a change of height, before it is painted.
   const sizes = new ResizeObserver(() => {
-    if (following) {
-      view.scrollTop = view.scrollHeight;
-      placed = view.scrollTop;
-    }
+    if (following) placeAtEnd();
     // Not after a scroll that no event has told of yet: what is held then is no longer what is in view.
     else if (held?.child.isConnected && held.scrolled === view.scrollTop) {
       const moved = below(held.child) - held.top;
@@ -148,7 +150,13 @@ function keepPlace(view: HTMLElement, content: HTMLElement, tell: (place: Place)
     report();
   });
   const scrolled = () => {
-    following = (following && view.scrollTop === placed) || fromEnd() < 2;
+    // Nor is it the reader's when the view got taller or the content shorter, and it moved up by no more than that: the
+    // browser moved it, as it does when the on-screen keyboard closes after a prompt is sent.
+    const less = Math.max(0, view.clientHeight - placed.client) + Math.max(0, placed.all - view.scrollHeight);
+    const moved = placed.top - view.scrollTop;
+    // A pixel more, because the heights are rounded.
+    following = (following && moved >= 0 && moved <= (less && less + 1)) || fromEnd() < 2;
+    if (following && less > 0) placeAtEnd();
     // A scroll that put back what is held leaves it held where it was: a scroll position is a whole number, and
     // holding anew what was put back to the nearest one would let it drift.
     if (following || held?.scrolled !== view.scrollTop) hold();
@@ -183,8 +191,7 @@ function keepPlace(view: HTMLElement, content: HTMLElement, tell: (place: Place)
     toEnd() {
       following = true;
       held = undefined;
-      view.scrollTop = view.scrollHeight;
-      placed = view.scrollTop;
+      placeAtEnd();
       report();
     },
     stop() {
@@ -623,11 +630,12 @@ export default function Thread({
         <div
           ref={scroller}
           data-view
-          className="h-full scroll-py-[30px] overflow-auto [mask-image:linear-gradient(transparent,#000_14px,#000_calc(100%-16px),transparent)] [overflow-anchor:none]"
+          // It slides in itself: a document that slides in it would change how far it scrolls.
+          className="h-full animate-[slide_0.2s_ease-out] scroll-py-[30px] overflow-auto [mask-image:linear-gradient(transparent,#000_14px,#000_calc(100%-16px),transparent)] [overflow-anchor:none]"
         >
           <article
             ref={article}
-            className="mx-auto w-[min(712px,100%-2*clamp(24px,6cqw,78px))] animate-[slide_0.2s_ease-out] pt-[clamp(14px,3.8vh,70px)] pb-5 text-[15.5px] leading-[1.6] tracking-[-0.008em] wrap-anywhere @phone:pt-[17px] @phone:text-[calc(17px*var(--type-scale))] @phone:leading-[1.52] @phone:tracking-[-0.01em] [@media(max-height:730px)]:pt-[14px]"
+            className="mx-auto w-[min(712px,100%-2*clamp(24px,6cqw,78px))] pt-[clamp(14px,3.8vh,70px)] pb-5 text-[15.5px] leading-[1.6] tracking-[-0.008em] wrap-anywhere @phone:pt-[17px] @phone:text-[calc(17px*var(--type-scale))] @phone:leading-[1.52] @phone:tracking-[-0.01em] [@media(max-height:730px)]:pt-[14px]"
           >
             {items.map((item) =>
               item.kind === "prompt" ? (

@@ -212,6 +212,8 @@ test("the field grows with its text, and scrolls once it is a part of the window
   const message = field(page);
   await message.click();
   const view = page.locator("[data-view]");
+  // Not while it slides in, when a box of it is a fraction of a pixel off.
+  await opened(view);
   const heights = async () => ({ field: (await box(message)).height, view: (await box(view)).height });
   const empty = await heights();
   expect(empty.field).toBe(35);

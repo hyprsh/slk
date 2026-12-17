@@ -479,7 +479,7 @@ test("the reader's place holds: under output that grows, at a line that is opene
   await title(page, 2, "Prompt Two").waitFor();
   await atEnd(page);
   // The document has come in: until then Playwright scrolls to what it clicks, which moves under its pointer.
-  await inPage(page.locator("article"), "return Promise.all(element.getAnimations().map((one) => one.finished))");
+  await inPage(page.locator("[data-view]"), "return Promise.all(element.getAnimations().map((one) => one.finished))");
 
   // A line that is opened stays where it is, though the view was keeping the place of the heading under it.
   const first = line(page).first();
