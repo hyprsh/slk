@@ -696,7 +696,7 @@ async function inChrome(browser: Browser) {
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
       keep(opened.menu!, await frameOf(page, "Meta+Shift+b", '[data-slot="popover-content"] [data-row]'));
-      await page.getByRole("button", { name: "Search threads" }).click();
+      await page.getByRole("textbox", { name: "Search threads" }).click();
       await page.waitForTimeout(200);
       keep(typed.menu!, await keyWork(page, "keyboard light 4"));
       await page.keyboard.press("Escape");
