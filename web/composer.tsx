@@ -856,8 +856,9 @@ export default function Composer({
             aria-label={label}
             title={does === "send" ? "Send · Enter" : label}
             disabled={cannot}
-            // The keyboard stays in the field, and on a touch device the on-screen keyboard stays up.
-            onPointerDown={(event) => event.preventDefault()}
+            // The keyboard stays in the field, and on a touch device the on-screen keyboard stays up: by the mouse's event,
+            // because WebKit on iOS does not keep the on-screen one for the pointer's (#86).
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => (does === "stop" ? sync.stopThread(thread!.id).catch(failed(subject)) : submit())}
             className="@phone:[&_svg:not([class*='size-'])]:size-[18px]"
           >

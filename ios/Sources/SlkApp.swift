@@ -93,7 +93,7 @@ final class Shell {
     let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as! String
     configuration.applicationNameForUserAgent = "slkapp/\(build)"
     configuration.userContentController.add(messages, name: "slk")
-    webView = WKWebView(frame: .zero, configuration: configuration)
+    webView = WebView(frame: .zero, configuration: configuration)
     webView.navigationDelegate = links
     webView.uiDelegate = links
     // The page lays itself out under the bars with `viewport-fit=cover`; the scroll view must not inset it again, nor
@@ -227,6 +227,11 @@ final class Messages: NSObject, WKScriptMessageHandler {
   func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
     MainActor.assumeIsolated { shell?.told(message.body) }
   }
+}
+
+/** The web view without WebKit's form bar (↑ ↓ ✓) over the keyboard: the page has one field at a time (#86). */
+final class WebView: WKWebView {
+  override var inputAccessoryView: UIView? { nil }
 }
 
 struct Page: UIViewRepresentable {

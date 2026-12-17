@@ -1,6 +1,6 @@
 // The Duo drill of #25 and #58 in the simulator, against the shell: unfold, turn upright and back, bring the keyboard
 // up and down, and tap. It prints where the window, the page and its controls are (`SLK <name> <frame>`) and saves a
-// screenshot of each state to SLK_SHOTS. Nothing is sent: it opens `…` and focuses the composer only.
+// screenshot of each state to SLK_SHOTS. Only testKeyboard sends something; the rest opens `…` and focuses the composer.
 // `TEST_RUNNER_SLK_LINK=<sign-in link> TEST_RUNNER_SLK_SHOTS=<folder> xcodebuild test …`
 import XCTest
 
@@ -109,6 +109,38 @@ final class DuoDrill: XCTestCase {
     XCTAssertTrue(upright, "taps upright")
     XCTAssertTrue(turned, "taps turned")
     XCTAssertTrue(afterKeyboard, "taps after the keyboard")
+  }
+
+  /** Sending keeps the keyboard up for the next prompt, and WebKit's form bar (↑ ↓ ✓) is not over it (#86). Sends a prompt. */
+  func testKeyboard() throws {
+    let link = try XCTUnwrap(ProcessInfo.processInfo.environment["SLK_LINK"], "TEST_RUNNER_SLK_LINK")
+    XCUIDevice.shared.hinge?.angle = 180
+    XCUIDevice.shared.orientation = .portrait
+    launch(link)
+    let message = app.webViews.firstMatch.descendants(matching: .any)
+      .matching(NSPredicate(format: "label == 'Message' OR placeholderValue BEGINSWITH 'Ask'")).firstMatch
+    XCTAssertTrue(message.waitForExistence(timeout: 20))
+    sleep(2)
+    message.tap()
+    let keyboard = app.keyboards.firstMatch
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "the on-screen keyboard")
+    app.typeText("Once more")
+    record("k1-typed")
+    XCTAssertFalse(app.toolbars.buttons["Done"].exists || app.buttons["Next"].exists, "WebKit's form bar")
+    named("Send").tap()
+    record("k2-sent")
+    XCTAssertTrue(keyboard.exists, "the keyboard after sending")
+    app.typeText("/")
+    let choice = app.webViews.firstMatch.descendants(matching: .any)
+      .matching(NSPredicate(format: "label MATCHES '/[a-z].*'")).firstMatch
+    XCTAssertTrue(choice.waitForExistence(timeout: 5), "the commands")
+    record("k3-commands")
+    let command = String(choice.label.prefix { $0 != " " })
+    choice.tap()
+    record("k4-chosen")
+    XCTAssertTrue(keyboard.exists, "the keyboard after choosing a command")
+    let written = message.value as? String ?? ""
+    XCTAssertTrue(written.contains(command), "the chosen \(command) is in the field, which has \(written)")
   }
 
   func testDrill() throws {

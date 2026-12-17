@@ -413,7 +413,9 @@ export function Completion({
           ? "@min-[660px]:grid @min-[660px]:max-h-[42vh] @min-[660px]:w-[min(587px,100%)] @min-[660px]:grid-cols-[2fr_3fr] @min-[660px]:px-0 @min-[660px]:py-[8px]"
           : ""
       }`}
-      onPointerDown={(event) => event.preventDefault()}
+      // The field keeps the keyboard, by the mouse's event: for the pointer's alone, WebKit on iOS takes it from the field,
+      // which closes the list before it is tapped (#86).
+      onMouseDown={(event) => event.preventDefault()}
     >
       {groups.map(
         ([label, some], group) =>
