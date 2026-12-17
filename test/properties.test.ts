@@ -475,11 +475,13 @@ test("property: redact is idempotent and strips secrets including URL passwords 
         info: `ok-${benign}`,
         nested: [{ refresh_token: secret }, { headers: { Authorization: `Bearer ${secret}` } }],
       };
-      const cleaned = JSON.stringify(redactJson(obj));
-      expect(cleaned).toContain(`ok-${benign}`);
-      expect(cleaned).not.toContain(secret);
+      // The whole value: the benign text stays also when it happens to hold the secret's.
+      expect(redactJson(obj)).toEqual({
+        info: `ok-${benign}`,
+        nested: [{ refresh_token: "[redacted]" }, { headers: { Authorization: "[redacted]" } }],
+      });
     }),
-    { numRuns: 80 },
+    { numRuns: 80, examples: [["sPrototypeOf", "sPrototypeOf0a0a"]] },
   );
 });
 
