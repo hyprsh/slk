@@ -313,8 +313,8 @@ export type QuestionAsk = {
 export type QuestionAnswer = { question: number; option: number | null; text: string | null };
 
 /**
- * That the user stopped a reply (the entry `slk.stopped` of a thread) or resumed it (`slk.resumed`), and `at` what time,
- * in milliseconds since 1970.
+ * That the user stopped a reply (the entry `slk.stopped` of a thread) or resumed it (`slk.resumed`), also with a changed
+ * answer in a new thread, and `at` what time, in milliseconds since 1970.
  */
 export type Stopped = { at: number };
 export type Resumed = Stopped;
@@ -476,6 +476,13 @@ export type Calls = {
    * question that does not wait there, or no longer, and for an option it does not have.
    */
   answer: { args: { thread: string; question: number; option?: number; text?: string }; result: null };
+  /**
+   * Changes the answer of a question that was answered: in a new thread, the result, which has the thread up to that
+   * question, works in the same folder and goes on from the new answer. It has a second `slk.answer` for the question,
+   * which counts. The old thread stays, and is stopped when it works. The folder stays as it is: what was done there
+   * after the old answer is still in it, which the model is told. Refused for a question that was not answered.
+   */
+  changeAnswer: { args: { thread: string; question: number; option?: number; text?: string }; result: Thread };
   /**
    * Opens a thread: the result is its view, and from then on the host sends every change of it as `ops`, until the
    * client closes the thread or the socket. `from` is the id of the first entry the view starts with: a client that

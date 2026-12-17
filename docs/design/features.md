@@ -153,7 +153,7 @@ The agent asks and you choose.
 - **Answered:** collapses to a quiet historical record showing the question and "You chose: …" (or "You answered: …" for free text), expanding read-only. If stopped before answering, shows "Not answered".
 - **Composer & pill:** while a question waits, the composer switches to "Answer the question…" and sends free text as the answer instead of queueing a follow-up. A pill ("1 question" / "2 questions") jumps to the first waiting card when off-screen (always shown on phone).
 
-`v0.3` · #39 · **Change an answer** (requires thread fork).
+`v0.3` · #39 · **Change an answer:** goes on from the question in a new thread of the same folder, with the same title, model and effort; the question's card there shows the new answer. The old thread stays, and is stopped if it works. Files are not put back: what was done after the old answer is still in the folder, which the agent is told and the page has to say. The host does it (`changeAnswer`); the button is missing.
 
 Edge cases: multiple questions in one reply can be answered in any order; the pill and typed answers target the first waiting question. If a question is answered elsewhere while typing, sending is refused and the text stays in the field. Waiting questions in archived threads still count in the inbox.
 

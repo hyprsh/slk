@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { QuestionAnswer, QuestionAsk, Thread, ThreadState } from "../host/contract.ts";
 import { questionsOf, type TranscriptView } from "../web/sync.ts";
+import { documentOf } from "../web/transcript.ts";
 import { refused, start } from "./engine.ts";
 import { when } from "./host.ts";
 import type { Reply } from "./provider.ts";
@@ -336,4 +337,198 @@ test("a question needs two to six options with titles: the model is told what is
   }
   expect(await watched.asked(0)).toEqual([]);
   expect(watched.states).not.toContain("waiting");
+});
+
+type Change = { option: number } | { text: string };
+const change = (host: Host, thread: Thread, question: number, answer: Change) =>
+  host.sync.request("changeAnswer", { thread: thread.id, question, ...answer }) as Promise<Thread>;
+/** What the model is told of a changed answer. */
+const changed = (told: string) =>
+  `The user changed their answer to "Which clock should the journal follow?". ${told}\n\nGo on from here with this answer, not the earlier one. What was done after the earlier answer is not in this conversation, but the files it changed are as it left them: look at them before you rely on them.`;
+/** The last request's messages after the system message: the role, and the text of each that has one. */
+const asked = (host: Host) =>
+  host
+    .requests()
+    .at(-1)!
+    .messages.slice(1)
+    .map(({ role, content }) => [role, typeof content === "string" ? content : JSON.stringify(content)]);
+
+test("a changed answer goes on in a new thread from the question, in the same folder, and leaves the old one", async () => {
+  await using host = await start();
+  const project = await host.project();
+  const old = await host.thread(project);
+  await run(host, old, ask());
+  const opened = await open(host, old);
+  const [question] = await opened.asked(1);
+  // What the old answer led to: a file, which stays, and a result that the new thread must not have.
+  host.provider.script(call("write", { path: "a.txt", content: "one\n" }), done);
+  await host.sync.answer(old.id, question!.id, { option: 0 });
+  await idle(host, old);
+  await host.ask(old, "And now?", "Later.");
+  const before = await row(host, old);
+
+  host.provider.script({ chunks: ["Changed."] });
+  const thread = await change(host, old, question!.id, { option: 1 });
+  expect(thread).toMatchObject({ project: project.id, folder: old.folder, title: before.title, state: "working" });
+  expect(thread.id).not.toBe(old.id);
+  expect(await idle(host, thread)).toMatchObject({ lastLine: "Changed.", model: old.model, effort: old.effort });
+  // The model gets the thread up to the question with its answer, then the new one, and nothing of what came after.
+  expect(asked(host).filter(([role]) => role !== "assistant")).toEqual([
+    ["user", "Go"],
+    ["tool", `The user chose: ${options[0]!.title}\n${options[0]!.description}`],
+    ["user", changed(`The user chose: ${options[1]!.title}\n${options[1]!.description}`)],
+  ]);
+  // The card of the question shows the new answer, in the same reply.
+  const { view } = await open(host, thread);
+  expect(answersIn(view).at(-1)).toEqual({ question: question!.id, option: 1, text: null });
+  expect(documentOf(view).prompts.length).toBe(1);
+
+  // The old thread is as it was, and so is the folder.
+  expect(existsSync(join(old.folder, "a.txt"))).toBe(true);
+  expect(await row(host, old)).toEqual(before);
+  expect(opened.answers()).toEqual([{ question: question!.id, option: 0, text: null }]);
+
+  // The new thread's answer can be changed too, in the user's own words.
+  host.provider.script(done);
+  const third = await change(host, thread, question!.id, { text: "Neither." });
+  await idle(host, third);
+  expect(asked(host).filter(([role]) => role === "user")).toEqual([
+    ["user", "Go"],
+    ["user", changed("The user answered in their own words:\nNeither.")],
+  ]);
+});
+
+test("answers of one round are changed one after the other, and each change holds", async () => {
+  await using host = await start();
+  const old = await host.thread(await host.project());
+  await run(host, old, together(ask(), ask()));
+  const [first, second] = await (await open(host, old)).asked(2);
+  host.provider.script(done);
+  await host.sync.answer(old.id, first!.id, { option: 0 });
+  await host.sync.answer(old.id, second!.id, { option: 0 });
+  await idle(host, old);
+
+  host.provider.script(done);
+  const one = await change(host, old, first!.id, { option: 2 });
+  await idle(host, one);
+  host.provider.script(done);
+  const both = await change(host, one, second!.id, { text: "Neither." });
+  await idle(host, both);
+  expect(asked(host).filter(([role]) => role === "user")).toEqual([
+    ["user", "Go"],
+    ["user", changed(`The user chose: ${options[2]!.title}`)],
+    ["user", changed("The user answered in their own words:\nNeither.")],
+  ]);
+});
+
+test("the reply in the new thread did not take the time before its answer was changed", async () => {
+  await using host = await start();
+  const old = await host.thread(await host.project());
+  await run(host, old, ask());
+  const opened = await open(host, old);
+  const [question] = await opened.asked(1);
+  host.provider.script(done);
+  await host.sync.answer(old.id, question!.id, { option: 0 });
+  await idle(host, old);
+  const took = async (thread: Thread) => {
+    const reply = documentOf((await open(host, thread)).view).items.findLast((item) => item.kind === "reply");
+    return (reply as { took?: number }).took!;
+  };
+  await Bun.sleep(1000);
+  const began = Date.now();
+  host.provider.script(done);
+  const thread = await change(host, old, question!.id, { option: 1 });
+  await idle(host, thread);
+  expect(await took(thread)).toBeLessThanOrEqual((await took(old)) + Date.now() - began);
+});
+
+test("a new thread gets a title of its own when the old one has none yet", async () => {
+  await using host = await start();
+  const old = await host.thread(await host.project());
+  await run(host, old, together(ask(), ask("And the second?")));
+  const [first] = await (await open(host, old)).asked(2);
+  await host.sync.answer(old.id, first!.id, { option: 0 });
+  host.provider.script(done, { model: "title", chunks: ["The journal's clock"] });
+  const thread = await change(host, old, first!.id, { option: 1 });
+  expect(thread.title).toBe("Go");
+  await host.row(thread, (row) => row.title === "The journal's clock");
+});
+
+test("changing an answer stops the thread that works on the old one, also where another question still waits", async () => {
+  await using host = await start();
+  const old = await host.thread(await host.project());
+  await run(host, old, together(ask(), ask("And the second?")));
+  const [first, second] = await (await open(host, old)).asked(2);
+  await host.sync.answer(old.id, first!.id, { option: 0 });
+
+  host.provider.script(done);
+  const thread = await change(host, old, first!.id, { option: 2 });
+  await idle(host, thread);
+  expect(await row(host, old)).toMatchObject({ state: "stopped", waitsFor: [] });
+  expect(asked(host).filter(([role]) => role !== "assistant")).toEqual([
+    ["user", "Go"],
+    ["tool", `The user chose: ${options[0]!.title}\n${options[0]!.description}`],
+    ["tool", notAnswered],
+    ["user", changed(`The user chose: ${options[2]!.title}`)],
+  ]);
+  await refused(change(host, old, second!.id, { option: 0 }), "This question was not answered.");
+});
+
+test("an answer that cannot be changed is refused, and nothing is stopped or created", async () => {
+  await using host = await start();
+  const project = await host.project();
+  const thread = await host.thread(project);
+  const other = await host.thread(project);
+  await run(host, thread, together(ask(), ask("And the second?")));
+  const [first, second] = await (await open(host, thread)).asked(2);
+  await host.sync.answer(thread.id, first!.id, { option: 0 });
+
+  const notHere = "There is no such question in this thread.";
+  await refused(change(host, thread, second!.id, { option: 0 }), "This question was not answered.");
+  await refused(change(host, other, first!.id, { option: 1 }), notHere);
+  await refused(change(host, thread, first!.id + 1_000_000, { option: 1 }), notHere);
+  await refused(change(host, thread, first!.id - 1, { option: 1 }), notHere);
+  await refused(change(host, thread, first!.id, { option: 3 }), "This question has no such option.");
+  await refused(change(host, thread, first!.id, { text: "  " }), "Enter an answer.");
+  await refused(
+    host.sync.request("changeAnswer", { thread: thread.id, question: first!.id }),
+    "An answer is an option or a text.",
+  );
+  expect(host.threads().map((one) => [one.id, one.state])).toEqual(
+    expect.arrayContaining([
+      [thread.id, "waiting"],
+      [other.id, "idle"],
+    ]),
+  );
+  expect(host.threads().length).toBe(2);
+});
+
+test("what a new thread has from before the question can be reviewed and ticked in it", async () => {
+  await using host = await start();
+  const old = await host.thread(await host.project());
+  await run(host, old, { chunks: ["- [ ] Look\n"] });
+  await run(host, old, call("write", { path: "a.txt", content: "one\n" }), ask());
+  const opened = await open(host, old);
+  const [question] = await opened.asked(1);
+  host.provider.script(done);
+  await host.sync.answer(old.id, question!.id, { option: 0 });
+  await idle(host, old);
+  host.provider.script(done);
+  const thread = await change(host, old, question!.id, { option: 1 });
+  await idle(host, thread);
+
+  const entries = (await open(host, thread)).view.items.flatMap((item) => (item.kind === "entry" ? [item.entry] : []));
+  const prompt = Number(entries.find((entry) => entry.kind === "pi.user")!.id);
+  const write = Number(entries.find((entry) => entry.kind === "pi.tool-result")!.id);
+  await host.sync.request("tick", { thread: thread.id, reply: prompt, box: 0, ticked: true });
+  await host.sync.request("review", { thread: thread.id, path: "a.txt", change: write, reviewed: true });
+  const kinds = async (of: Thread) =>
+    (await open(host, of)).view.items.flatMap((item) => (item.kind === "entry" ? [item.entry.kind] : []));
+  expect((await kinds(thread)).slice(-2)).toEqual(["slk.ticked", "slk.reviewed"]);
+  expect(await kinds(old)).not.toContain("slk.ticked");
+  const elsewhere = await host.thread(await host.project("Two"));
+  await refused(
+    host.sync.request("tick", { thread: elsewhere.id, reply: prompt, box: 0, ticked: true }),
+    "This is not a reply of this thread.",
+  );
 });

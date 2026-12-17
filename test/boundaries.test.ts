@@ -176,6 +176,7 @@ test("host/transport.ts rejects 250 seeded malformed WebSocket frames without cr
     retry: ["thread"],
     decide: ["thread", "id", "decision"],
     answer: ["thread", "id", "answers"],
+    changeAnswer: ["thread", "question", "option", "text"],
     createProject: ["name", "folder"],
     updateProject: ["project", "name", "allowAll", "removeAllowed"],
     deleteProject: ["project"],
@@ -188,7 +189,8 @@ test("host/transport.ts rejects 250 seeded malformed WebSocket frames without cr
     removeFollowUp: ["thread", "index"],
     sendFollowUps: ["thread"],
     subscribePush: ["endpoint", "p256dh", "auth", "origin", "device"],
-    unsubscribePush: ["endpoint"],
+    // Any text will do as the address, where one that is not known changes nothing: refused for the second field.
+    unsubscribePush: ["endpoint", "device"],
     subscribeApns: ["token", "environment"],
     unsubscribeApns: ["token"],
     saveKey: ["provider", "key"],

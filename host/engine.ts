@@ -191,6 +191,9 @@ type ThreadEntries = Page<EntryRecord, Cursor>;
 /** A call that runs: its tool, and the arguments it runs with. */
 export type Doing = { name: string; args: Arguments };
 
+/** An answer to a question: the place of one of its options, from 0, or the user's own words. */
+type GivenAnswer = { option: number | null; text: string | null };
+
 export type Engine = {
   /** Every project, the deleted ones too, by name. */
   projects(): Project[];
@@ -277,7 +280,12 @@ export type Engine = {
    * of one of its options, from 0, or the user's own words. Refused when no such question waits in the thread, and
    * for an option it does not have, and nothing is changed then.
    */
-  answer(thread: string, question: number, answer: { option: number | null; text: string | null }): Promise<void>;
+  answer(thread: string, question: number, answer: GivenAnswer): Promise<void>;
+  /**
+   * Goes on with another answer to a question that was answered, in a new thread from that question, in the same
+   * folder. Stops the old one when it works.
+   */
+  changeAnswer(thread: string, question: number, answer: GivenAnswer): Promise<Thread>;
   /**
    * Watches a thread's transcript: its view now, and after `start` every change of it. The view is a window of the
    * newest entries. With `from`, the id of an entry, it begins at that entry when the window holds all that follow:
@@ -911,11 +919,24 @@ const optionsOf = (given: readonly { title?: string; description?: string }[]): 
   }));
 
 /** What the model is told of the answer: the chosen option's title and description, or the user's own words. */
-function told(options: readonly QuestionOption[], { option, text }: { option: number | null; text: string | null }) {
+function told(options: readonly QuestionOption[], { option, text }: GivenAnswer) {
   const chosen = option === null ? undefined : options[option];
   return chosen
     ? `The user chose: ${chosen.title}${chosen.description === "" ? "" : `\n${chosen.description}`}`
     : `The user answered in their own words:\n${text ?? ""}`;
+}
+
+/** What the model is told of an answer that was changed, after the result of the call, which still has the first one. */
+const toldAnew = ({ question, options }: QuestionAsk, answer: GivenAnswer) =>
+  `The user changed their answer to "${question}". ${told(options, answer)}
+
+Go on from here with this answer, not the earlier one. What was done after the earlier answer is not in this conversation, but the files it changed are as it left them: look at them before you rely on them.`;
+
+/** Refuses an answer that the question cannot have. */
+function checkAnswer(options: readonly QuestionOption[], { option, text }: GivenAnswer) {
+  if ((option === null) === (text === null)) throw new Error("An answer is an option or a text.");
+  if (text?.trim() === "") throw new Error("Enter an answer.");
+  if (option !== null && option >= options.length) throw new Error("This question has no such option.");
 }
 
 /** What the model is told of a question that the user did not answer, because the reply was stopped. */
@@ -1557,6 +1578,20 @@ export async function openEngine({
   const conversationOf = async (thread: string) =>
     (await harness.conversation(Number(thread) as ConversationId, context))!;
 
+  /** An entry that a thread has, also one from before it was made of another thread. */
+  const entryOf = async (tx: Tx, thread: string, id: number) =>
+    (
+      await tx.scanEntries(
+        {
+          conversationId: Number(thread) as ConversationId,
+          minEntryId: id as EntryId,
+          maxEntryId: id as EntryId,
+          order: "ascending",
+        },
+        1,
+      )
+    ).items[0];
+
   /** A row's failure as the index holds it. A row stored before there were failures says nothing of why. */
   function failureStored(value: Failure | null | undefined, state: string): Failure | null {
     if (value)
@@ -1758,47 +1793,63 @@ export async function openEngine({
     return { name, folder };
   }
 
-  /** Creates a thread of a project that works in the folder `own`, or in the project's without it (empty). */
-  const createIn = (own: string, projectId: string, model: Model, effort: Effort) =>
+  /**
+   * Creates a thread of a project that works in the folder `own`, or in the project's without it (empty). With `from`,
+   * it begins as that thread was at its entry `at`, with its title, and then has the answer.
+   */
+  const createIn = (
+    own: string,
+    projectId: string,
+    model: Model,
+    effort: Effort,
+    from?: { thread: ThreadRow; at: EntryId; asks: QuestionAsk; answer: QuestionAnswer },
+  ) =>
     change(async () => {
       const { folder: shared } = project(projectId);
       const folder = String(own || shared);
       let row: ThreadRow | undefined;
-      await harness.createConversation(
-        {
-          ownership: { kind: "ownerless" },
-          // In the commit that creates the conversation: there is no thread without a row, and no row without a thread.
-          async init(tx, conversation) {
-            const agent = {
-              model: { provider: model.provider, modelId: model.id },
-              thinkingLevel: effort,
-              cwd: folder,
-            };
-            await configure(tx, conversation, agent);
-            const id = String(conversation);
-            row = new ThreadRow(
-              id,
-              projectId,
-              folder,
-              "",
-              model.provider,
-              model.id,
-              effort,
-              "idle",
-              now(),
-              "",
-              false,
-              false,
-              false,
-              [],
-              [],
-              null,
-            );
-            await storeThread(tx, row);
-          },
+      const options = {
+        ownership: { kind: "ownerless" },
+        // In the commit that creates the conversation: there is no thread without a row, and no row without a thread.
+        async init(tx: Tx, conversation: ConversationId) {
+          const agent = {
+            model: { provider: model.provider, modelId: model.id },
+            thinkingLevel: effort,
+            cwd: folder,
+          };
+          await configure(tx, conversation, agent);
+          const id = String(conversation);
+          row = new ThreadRow(
+            id,
+            projectId,
+            folder,
+            from ? from.thread.title : "",
+            model.provider,
+            model.id,
+            effort,
+            "idle",
+            now(),
+            "",
+            false,
+            false,
+            false,
+            [],
+            [],
+            null,
+          );
+          await storeThread(tx, row);
+          if (!from) return;
+          // The time until now is not the reply's: it goes on as a resumed one does.
+          await tx.appendEntry(ResumedEntry, conversation, { data: { at: now() } });
+          const content = toldAnew(from.asks, from.answer);
+          await tx.appendEntry(AnswerEntry, conversation, {
+            data: from.answer,
+            model: [{ role: "user", content, timestamp: now() }],
+          });
         },
-        context,
-      );
+      } as const;
+      if (from) await (await conversationOf(from.thread.id)).fork(from.at, options, context);
+      else await harness.createConversation(options, context);
       keepThread(row!);
       return threadOf(row!);
     });
@@ -2299,7 +2350,7 @@ export async function openEngine({
   // Goes on with the replies the last process left unfinished.
   harness.resume();
 
-  return {
+  const engine: Engine = {
     projects: () => [...projects.values()].sort((a, b) => a.name.localeCompare(b.name)).map(projectOf),
 
     createProject: (input) =>
@@ -2632,17 +2683,13 @@ export async function openEngine({
         // Only what waits in this thread: the id alone would name an entry of any thread, and one that was answered.
         const waits = row.waiting.find((one) => one.kind === "question" && one.entry === question);
         if (!waits) throw new Error(notAsked);
-        if ((option === null) === (text === null)) throw new Error("An answer is an option or a text.");
-        if (text?.trim() === "") throw new Error("Enter an answer.");
         const next = row.copy();
         next.waiting = row.waiting.filter((one) => one !== waits);
         let delivered = false;
         await commit(async (tx) => {
           const conversation = Number(id) as ConversationId;
           await settle(tx, next);
-          const asks = (await tx.entry(QuestionEntry, question as EntryId))?.data;
-          if (option !== null && option >= (asks?.options.length ?? 0))
-            throw new Error("This question has no such option.");
+          checkAnswer((await tx.entry(QuestionEntry, question as EntryId))!.data.options, { option, text });
           // The answer wakes the call, in the commit that records it. A call that has ended takes none: the row then
           // lets go of it, and nothing else is stored.
           delivered = (await tx.signal(waits.task as TaskId, Answered, waits.key, { option, text })) === "delivered";
@@ -2652,6 +2699,65 @@ export async function openEngine({
         keepThread(next);
         if (!delivered) throw new Error(notAsked);
       }),
+
+    async changeAnswer(id, question, answer) {
+      const row = thread(id);
+      project(row.project);
+      if (!isFolder(row.folder)) throw new Error(`This thread's folder is missing: ${row.folder}`);
+      const conversation = await conversationOf(id);
+      /**
+       * The question, whether it was answered, and where its round ends: at the last result of the calls that were made
+       * with it, or at the answer to another question of the round that was changed since.
+       */
+      const look = async () => {
+        let asks: QuestionAsk | undefined;
+        let answered = false;
+        let at: EntryId | undefined;
+        let cursor: Cursor | undefined;
+        do {
+          const query = { minEntryId: question as EntryId, order: "ascending" } as const;
+          const page = await conversation.entries(query, 100, cursor, context);
+          for (const entry of page.items) {
+            if (Number(entry.id) === question && entry.kind === QuestionEntry.kind) asks = entry.data as QuestionAsk;
+            if (!asks) throw new Error("There is no such question in this thread.");
+            const answers = entry.kind === AnswerEntry.kind ? (entry.data as QuestionAnswer).question : undefined;
+            if (answers === question) answered = true;
+            else if (answers !== undefined || entry.kind === ToolResultEntry.kind) at = entry.id;
+            if (entry.kind === AssistantEntry.kind) return { asks, answered, at };
+          }
+          cursor = page.next;
+        } while (cursor !== undefined);
+        if (!asks) throw new Error("There is no such question in this thread.");
+        return { asks, answered, at };
+      };
+      const { asks, answered } = await look();
+      if (!answered) throw new Error("This question was not answered.");
+      checkAnswer(asks.options, answer);
+      // Two threads would work in one folder, one of them on an answer that no longer holds. Once it is stopped, every
+      // call that was made with the question has its result.
+      if (busy(row.state)) await engine.stop(id);
+      const { at } = await look();
+      const model = { provider: row.provider, id: row.model };
+      const given = { question, option: answer.option, text: answer.text };
+      const from = { thread: row, at: at!, asks, answer: given };
+      const made = await createIn(row.folder, row.project, model, row.effort, from);
+      // The old one may not have got its title yet: the new one then gets its own.
+      const first = untitled.get(id);
+      if (first) untitled.set(made.id, { prompt: first.prompt, asked: false });
+      // Not in the commit that creates the thread, where pi-durable takes nothing in. A host that is killed between the
+      // two leaves the thread with its new answer, which waits for a prompt.
+      return change(async () => {
+        const next = thread(made.id).copy();
+        const fork = await conversationOf(made.id);
+        await commit(async (tx) => {
+          next.pending = [Number(await fork.admit(tx, { type: "continue" }))];
+          next.state = "working";
+          await storeThread(tx, next);
+        });
+        keepThread(next);
+        return threadOf(next);
+      });
+    },
 
     async watch(id, options) {
       thread(id);
@@ -2737,11 +2843,11 @@ export async function openEngine({
         thread(id);
         await commit(async (tx) => {
           // Only the result of a write or an edit of this file in this thread: the id alone would name any entry.
-          const entry = await tx.entry(ToolResultEntry, marked as EntryId);
+          const entry = await entryOf(tx, id, marked);
           const result = entry?.model?.[0] as ToolResultMessage | undefined;
           const details = result?.details as Record<string, unknown> | undefined;
           if (
-            entry?.conversationId !== Number(id) ||
+            entry?.kind !== ToolResultEntry.kind ||
             result?.role !== "toolResult" ||
             (result.toolName !== "write" && result.toolName !== "edit") ||
             result.isError ||
@@ -2761,13 +2867,9 @@ export async function openEngine({
         await commit(async (tx) => {
           const conversation = Number(id) as ConversationId;
           // Only a prompt of this thread: the id alone would name any entry.
-          const entry = await tx.entry(reply as EntryId);
+          const entry = await entryOf(tx, id, reply);
           const message = entry?.model?.[0] as { role?: string } | undefined;
-          if (
-            entry?.conversationId !== conversation ||
-            (entry.kind !== "pi.user" && entry.kind !== "slk.prompt") ||
-            message?.role !== "user"
-          ) {
+          if ((entry?.kind !== "pi.user" && entry?.kind !== "slk.prompt") || message?.role !== "user") {
             throw new Error("This is not a reply of this thread.");
           }
           // While a run works, the reply that is written is the last prompt's: one with a prompt after it has ended.
@@ -2818,4 +2920,5 @@ export async function openEngine({
       await harness.close(context);
     },
   };
+  return engine;
 }

@@ -310,8 +310,8 @@ export function createTransport(build: string, push: Push, providers: Providers)
     await engine.decide(id(args.thread, "thread"), permission, args.decision as Decision);
   }
 
-  /** Answers a question: of a client's request, or from a notification. */
-  async function reply(given: unknown) {
+  /** What a request to answer a question says, or to change its answer. */
+  function replyOf(given: unknown) {
     const args = fields(given, ["thread", "question", "option", "text"]);
     const question = entry(args.question, "question");
     // One of the two: an option, by its place among the question's six at most, or the user's own words.
@@ -320,8 +320,11 @@ export function createTransport(build: string, push: Push, providers: Providers)
     }
     const option = args.option === undefined ? null : integer(args.option, "option", 5);
     const words = args.text === undefined ? null : text(args.text, "answer", maxPrompt);
-    await engine.answer(id(args.thread, "thread"), question, { option, text: words });
+    return [id(args.thread, "thread"), question, { option, text: words }] as const;
   }
+
+  /** Answers a question: of a client's request, or from a notification. */
+  const reply = (given: unknown) => engine.answer(...replyOf(given));
 
   /** Does what a request asks for, with every argument checked, and answers it. Throws what refuses it. */
   async function act(socket: Socket, client: Client, request: number, method: unknown, given: unknown) {
@@ -410,6 +413,8 @@ export function createTransport(build: string, push: Push, providers: Providers)
       case "answer":
         await reply(given);
         return answer(null);
+      case "changeAnswer":
+        return answer(await engine.changeAnswer(...replyOf(given)));
       case "open": {
         const args = fields(given, ["thread", "from"]);
         return open(
