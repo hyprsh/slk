@@ -1,3 +1,4 @@
+import type { PermissionAsk } from "./contract.ts";
 import { redact } from "./redact.ts";
 import { isUnseen } from "./unseen.ts";
 
@@ -19,3 +20,33 @@ export const showable = (text: string) =>
   ![...text].some((character) => isUnseen(character.codePointAt(0)!)) &&
   !given.test(text) &&
   redact(text) === text;
+
+/** What a notification or a Live Activity says of a permission, by the tool that asks. */
+export const wants: Record<PermissionAsk["tool"], string> = {
+  bash: "Wants to run a command",
+  read: "Wants to read a file",
+  write: "Wants to write a file",
+  edit: "Wants to edit a file",
+};
+
+/** Hebrew, Arabic and the other letters written from right to left: a command with them is drawn in another order. */
+const leftward = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+
+/**
+ * What a permission asks for, as far as a notification shows it, and whether that is the whole of what it allows: what
+ * is allowed outside slk's page is only what was shown, which a change of a file is not.
+ */
+export function asks({ tool, command, path }: PermissionAsk) {
+  const what = command ?? path ?? "";
+  const text = showable(what) ? what : "";
+  return { text, whole: text !== "" && !leftward.test(text) && (tool === "bash" || tool === "read") };
+}
+
+/**
+ * The same for a Live Activity, which cuts what does not fit: whole only with 60 characters at most, which is two lines
+ * of it, all of them ASCII, since others can be many times as wide.
+ */
+export function onCard(ask: PermissionAsk) {
+  const { text, whole } = asks(ask);
+  return { text, whole: whole && /^[ -~]{1,60}$/.test(text) };
+}

@@ -40,7 +40,12 @@ export type LiveReceived = {
   aps: {
     timestamp: number;
     event: "start" | "update" | "end";
-    "content-state": { title: string; line: string; waits: boolean };
+    "content-state": {
+      title: string;
+      line: string;
+      waits: boolean;
+      ask?: { id: number; text: string; whole: boolean };
+    };
     "stale-date": number;
     "dismissal-date"?: number;
     attributes?: { thread: string; project: string; began: number };

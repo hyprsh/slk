@@ -318,6 +318,8 @@ export type Engine = {
    * call of this API made is told before the call's promise is settled for its caller.
    */
   subscribe(listener: () => void): () => void;
+  /** The newest permission that waits in a thread, by the id of the entry that asks. */
+  asked(thread: string): number | undefined;
   /** What a thread that works is doing: the first of its calls that run, or nothing between calls. */
   doing(thread: string): Doing | undefined;
   /** Calls `listener` after every change of what a thread is doing. Returns what ends that. */
@@ -2661,6 +2663,7 @@ export async function openEngine({
       return () => void listeners.delete(listener);
     },
 
+    asked: (id) => thread(id).waiting.findLast((one) => one.kind === "permission" && !one.declined)?.entry,
     doing: (id) => running.get(id)?.values().next().value,
 
     subscribeDoing(listener) {

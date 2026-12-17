@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { asks, onCard } from "../host/showable.ts";
 import { apnsEnvironment, deviceToken, type LiveReceived, startApnsService } from "./apns-service.ts";
 import { start } from "./engine.ts";
 import { newFolder, until } from "./host.ts";
@@ -276,3 +277,91 @@ test("a thread that ends wakes the app where its activity gave no token, which a
   expect(wakes()).toHaveLength(1);
   expect(service.refused).toEqual([]);
 }, 20_000);
+
+test("the activity of a thread that waits for a permission has what is asked, which goes with each answer", async () => {
+  await using host = await liveHost();
+  const { give, service } = host;
+  const phone = deviceToken();
+  await give(phone);
+  const project = await host.project("Ridgeline");
+  const thread = await host.thread(project);
+  const bash = (command: string) => ({ name: "bash", args: { command, description: "Waits." } });
+  // The first is allowed for good, so that the thread works long enough for an activity.
+  host.provider.script({ chunks: [], tool: bash("sleep 1") }, { chunks: ["Done."] });
+  await host.sync.send(thread.id, "Walk");
+  const watched = await host.watch(thread.id);
+  /** The entries that ask for a permission, newest first, once there are `count`. */
+  const asked = (count: number) =>
+    until(
+      () =>
+        watched.view.items
+          .flatMap((item) => (item.kind === "entry" && item.entry.kind === "slk.permission" ? [item.entry] : []))
+          .reverse(),
+      (list) => list.length === count,
+    );
+  const decide = (permission: number, decision: "once" | "always" | "decline") =>
+    host.sync.decide(thread.id, permission, decision);
+  await decide((await asked(1))[0]!.id, "always");
+  await host.row(thread, (row) => row.state === "idle");
+
+  host.provider.script(
+    { chunks: [], tool: bash("sleep 1") },
+    { chunks: [], tool: [bash("echo one"), bash("echo two")] },
+    { chunks: [], tool: bash("echo --password hunter2secret") },
+    { chunks: ["Done."] },
+  );
+  const before = host.told(phone).length;
+  await host.sync.send(thread.id, "Again");
+  await until(
+    () => host.told(phone),
+    (list) => list.length > before,
+  );
+  const activity = deviceToken();
+  await give(activity, thread.id);
+  /** What the activity was last sent of the permission that waits. */
+  const ask = () =>
+    (service.received.findLast(({ device }) => device === activity)?.payload as unknown as LiveReceived | undefined)
+      ?.aps["content-state"].ask;
+  const [two, one] = await asked(3);
+  await until(ask, (now) => now?.id === two!.id);
+  expect(ask()).toEqual({ id: two!.id, text: "echo two", whole: true });
+  // The thread waits as before, for the other one.
+  await decide(two!.id, "once");
+  await until(ask, (now) => now?.id === one!.id);
+  expect(ask()).toEqual({ id: one!.id, text: "echo one", whole: true });
+  expect(service.received.findLast(({ device }) => device === activity)!.priority).toBe("10");
+  expect(host.told(activity).at(-1)).toBe("update Wants to run a command");
+  await decide(one!.id, "decline");
+  // One with a secret is not sent, and cannot be allowed there.
+  const [secret] = await asked(4);
+  await until(ask, (now) => now?.id === secret!.id);
+  expect(ask()).toEqual({ id: secret!.id, text: "", whole: false });
+  await decide(secret!.id, "once");
+  await until(
+    () => host.told(activity),
+    (list) => list.at(-1) === "end Finished",
+  );
+  expect(ask()).toBeUndefined();
+  expect(JSON.stringify(service.received)).not.toContain("hunter2secret");
+}, 20_000);
+
+test("a permission can be allowed on a Live Activity only when all of it fits there, in plain characters", () => {
+  const ask = (command: string) => onCard({ call: "1", tool: "bash", command });
+  expect(ask("x".repeat(60))).toEqual({ text: "x".repeat(60), whole: true });
+  expect(ask("x".repeat(61)).whole).toBe(false);
+  // Wider than they count, or drawn in another order than they run in.
+  for (const command of [
+    `echo ${"\u2e3b".repeat(38)};sh ./x.sh`,
+    `echo ${"\u1100".repeat(50)};sh`,
+    "mv ~/\u05d0 ~/\u05d3",
+  ]) {
+    expect(ask(command).whole).toBe(false);
+  }
+  expect(ask("echo one\necho two").whole).toBe(false);
+  expect(ask("echo --password hunter2secret")).toEqual({ text: "", whole: false });
+  expect(onCard({ call: "1", tool: "read", path: "/etc/hosts" })).toEqual({ text: "/etc/hosts", whole: true });
+  expect(onCard({ call: "1", tool: "write", path: "/etc/hosts" }).whole).toBe(false);
+  // A notification has the room, but not for letters that are written from right to left.
+  expect(asks({ call: "1", tool: "bash", command: "x".repeat(61) }).whole).toBe(true);
+  expect(asks({ call: "1", tool: "bash", command: "mv ~/\u05d0 ~/\u05d3" }).whole).toBe(false);
+});

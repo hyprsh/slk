@@ -466,6 +466,9 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
     center.delegate = self
     center.setNotificationCategories(Self.categories)
     LiveActivities.shared.follow()
+    Decide.send = { thread, permission, decision in
+      await Self.answer(["thread": thread, "permission": permission, "decision": decision], title: "slk")
+    }
     center.requestAuthorization(options: [.alert, .badge, .sound]) { granted, _ in
       if granted { Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() } }
     }
@@ -519,19 +522,25 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         } else {
           ["thread": thread, "question": ask, "option": Int(action)!]
         }
-      let said: String
-      do {
-        guard let problem = try await Host.post("api/answer", answer) else { return }
-        said = "Not answered: \(problem)"
-      } catch { said = "slk did not confirm the answer: \(error.localizedDescription)" }
-      // Said where it was tapped; a tap opens the thread.
-      let failed = UNMutableNotificationContent()
-      failed.title = title
-      failed.body = said
-      failed.userInfo = ["thread": thread]
-      try? await UNUserNotificationCenter.current().add(
-        UNNotificationRequest(identifier: "failed-\(thread)", content: failed, trigger: nil))
+      await Self.answer(answer, title: title)
     }
+  }
+
+  /** Gives the host an answer from a notification or a Live Activity. One it does not take is said in a notification. */
+  private static func answer(_ answer: [String: Any], title: String) async {
+    let said: String
+    do {
+      guard let problem = try await Host.post("api/answer", answer) else { return }
+      said = "Not answered: \(problem)"
+    } catch { said = "slk did not confirm the answer: \(error.localizedDescription)" }
+    // Said where it was tapped; a tap opens the thread.
+    let thread = answer["thread"] as! String
+    let failed = UNMutableNotificationContent()
+    failed.title = title
+    failed.body = said
+    failed.userInfo = ["thread": thread]
+    try? await UNUserNotificationCenter.current().add(
+      UNNotificationRequest(identifier: "failed-\(thread)", content: failed, trigger: nil))
   }
 
   /**
