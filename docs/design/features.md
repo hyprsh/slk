@@ -289,7 +289,7 @@ Page at `/settings` in the main column (anchors `#providers`, `#models`, `#notif
 
 - **Providers:** Anthropic, OpenAI, OpenAI Codex, OpenRouter, Google Gemini, Google AI Ultra (using the user's own Google OAuth client, see [README.md](../../README.md)), and xAI. Supports verified API keys and provider sign-in flows (resumable across devices). Credentials live in `~/.slk/auth.json`, falling back to environment keys.
 - **Models:** default model/effort for new threads, title model, and searchable toggle list of models exposed in the composer. Changes apply immediately to all clients; existing threads keep their model.
-- **Notifications & About:** per-device push toggle, version, and data folder.
+- **Notifications & About:** per-device push toggle, version, and data folder. In the iOS app, About also says in how many days its TestFlight build expires.
 
 ## Host
 

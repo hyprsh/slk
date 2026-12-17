@@ -275,3 +275,27 @@ test("Settings in the dark appearance, by the keyboard alone", async () => {
     (at) => at === start,
   );
 });
+
+test("About says when the iOS app's TestFlight build expires, from its number in the user agent, and only there", async () => {
+  await using setup = await setUp();
+  const about = (page: Page) => settings(page).getByRole("region", { name: "About" });
+  await open(setup.page);
+  await about(setup.page).getByText("Data folder").waitFor();
+  expect(await about(setup.page).getByText("iOS app").count()).toBe(0);
+
+  const agent = String(await setup.page.evaluate("navigator.userAgent"));
+  const made = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().replace(/\D/g, "").slice(0, 12);
+  for (const [build, text] of [
+    [made(10), "Expires in 80 days"],
+    [made(89), "Expires in 1 day"],
+    [made(90), "Expired"],
+  ]) {
+    const page = await link(browser, setup.engine, { userAgent: `${agent} slkapp/${build}` }, "/settings");
+    await about(page).getByText(text!, { exact: true }).waitFor();
+    await page.context().close();
+  }
+  // A build of Xcode's own, for the simulator, does not expire.
+  const local = await link(browser, setup.engine, { userAgent: `${agent} slkapp/1` }, "/settings");
+  await about(local).getByText("Data folder").waitFor();
+  expect(await about(local).getByText("iOS app").count()).toBe(0);
+}, 20_000);

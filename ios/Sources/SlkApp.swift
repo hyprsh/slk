@@ -89,8 +89,9 @@ final class Shell {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .default()
     configuration.allowsInlineMediaPlayback = true
-    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-    configuration.applicationNameForUserAgent = "slkapp/\(version)"
+    // The build's number is when it was made (build.sh): Settings say from it when the build expires (#65).
+    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as! String
+    configuration.applicationNameForUserAgent = "slkapp/\(build)"
     configuration.userContentController.add(messages, name: "slk")
     webView = WKWebView(frame: .zero, configuration: configuration)
     webView.navigationDelegate = links
