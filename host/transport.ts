@@ -658,7 +658,7 @@ export function createTransport(build: string, push: Push, providers: Providers)
         for (const client of clients.values()) if (client.visible && client.shows === thread) return true;
         return false;
       });
-      // A Changes tab of the folder asks for its changes again: nothing watches the folders.
+      // A Changes tab of the folder asks for its changes again.
       engine.subscribeFolders((folder) => {
         const message = JSON.stringify({ type: "changed", folder } satisfies HostMessage);
         for (const [socket, client] of clients) if (client.greeted) send(socket, client, message);

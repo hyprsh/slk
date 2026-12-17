@@ -86,6 +86,26 @@ const mark = (within: Locator, path: string) => file(within, path).locator("butt
 const panel = (page: Page) => page.getByRole("complementary", { name: "Side panel" });
 const header = (page: Page) => page.getByRole("banner");
 
+test("the Changes tab follows what is changed outside of slk, in its list and in a diff that is open", async () => {
+  await using engine = await start();
+  const { project, thread } = await ridgeline(engine);
+  writeFileSync(join(project.folder, "scene.ts"), scene.replace("sunset", "morning"));
+  const page = await signedIn(engine, `/thread/${thread.id}`);
+  await header(page).getByRole("button", { name: "Open side panel" }).click();
+  const tab = panel(page);
+  await opener(tab, "scene.ts").click();
+  await tab.getByText('return "morning";').waitFor();
+
+  // As another program saves them: nothing is pressed, and the page was shown all the time.
+  writeFileSync(join(project.folder, "scene.ts"), scene.replace("sunset", "daylight"));
+  await tab.getByText('return "daylight";').waitFor();
+  writeFileSync(join(project.folder, "notes.md"), "# Notes\n");
+  await file(tab, "notes.md").waitFor();
+  gitIn(engine, project.folder)("add", ".");
+  gitIn(engine, project.folder)("commit", "-q", "-m", "second");
+  await tab.getByText("Nothing changed since the last commit.").waitFor();
+});
+
 test("a reply that changed files has a card: the branch, the files and their lines, each file's diff, and marks every device shares", async () => {
   await using engine = await start();
   const { thread } = await ridgeline(engine);

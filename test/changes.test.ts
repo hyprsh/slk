@@ -571,3 +571,43 @@ test("a repository without a commit has everything added, and one whose last com
   });
   page.close();
 });
+
+test("clients are told of what changes outside of slk while a thread of the folder is open, and not of noise", async () => {
+  await using host = await start();
+  const project = await host.project();
+  const { folder } = project;
+  const thread = await host.thread(project);
+  const page = await client(host);
+  const told = () => page.received.filter((message) => message.type === "changed").length;
+  writeFileSync(join(folder, "before.txt"), "x\n");
+  await Bun.sleep(300);
+  expect(told()).toBe(0);
+
+  await page.ask("open", { thread: thread.id });
+  // The system may still tell of what was just before.
+  await Bun.sleep(300);
+  const first = told();
+  writeFileSync(join(folder, "after.txt"), "x\n");
+  await until(told, (count) => count > first);
+  expect(page.received.filter((message) => message.type === "changed").at(-1)).toEqual({ type: "changed", folder });
+  await Bun.sleep(700);
+
+  // Many changes at once are told of once or twice, and packages not at all.
+  const second = told();
+  for (let i = 0; i < 500; i++) writeFileSync(join(folder, `many${i}.txt`), "x\n");
+  await Bun.sleep(1300);
+  expect(told() - second).toBeGreaterThanOrEqual(1);
+  expect(told() - second).toBeLessThanOrEqual(3);
+  mkdirSync(join(folder, "node_modules"));
+  await Bun.sleep(1300);
+  const third = told();
+  writeFileSync(join(folder, "node_modules", "p.js"), "x\n");
+  await Bun.sleep(700);
+  expect(told()).toBe(third);
+
+  // The folder may go while it is watched.
+  rmSync(folder, { recursive: true });
+  await Bun.sleep(300);
+  expect(await page.ask("ping", {})).toEqual({ result: null });
+  page.close();
+}, 15_000);

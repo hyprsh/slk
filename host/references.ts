@@ -21,6 +21,7 @@ import type { FileList, Named } from "./contract.ts";
 import { dataFolderPrefix, isDataFile, readFd, realTarget, toolPath, within } from "./gate.ts";
 import houseStyleFile from "./house-style.md" with { type: "text" };
 import { referencesOf, trailingPunctuation } from "./names.ts";
+import { watchOf } from "./watch.ts";
 
 export { referencesOf };
 
@@ -301,11 +302,15 @@ type ListedCache = {
   ignoreMtime: number;
   at: number;
   lastQuery: string;
+  /** The version of the folder's watch before it was listed, when it was watched. */
+  version: number | undefined;
   entries: ListedEntry[];
   evict: ReturnType<typeof setTimeout>;
 };
 const fileCache = new Map<string, ListedCache>();
 const cacheTtlMs = 1500;
+/** Of a folder that is watched: until something in it changes, and no longer than this, so that memory is let go. */
+const watchedTtlMs = 30_000;
 const maxCachedFolders = 8;
 
 const mtimeOf = (path: string) => statAt(path)?.mtimeMs ?? -1;
@@ -340,18 +345,21 @@ export async function filesOf(folder: string, home: string, query: string): Prom
   const indexMtime = mtimeOf(join(real, ".git", "index"));
   const ignoreMtime = mtimeOf(join(real, ".gitignore"));
   const now = performance.now();
+  const version = watchOf(real)?.version;
+  const ttl = version === undefined ? cacheTtlMs : watchedTtlMs;
   const cached = fileCache.get(real);
   let entries: ListedEntry[];
-  // Reuse the pre-lowercased list across forward typing within one completion burst when folder/index/.gitignore mtimes match.
+  // Reuse the pre-lowercased list when folder/index/.gitignore mtimes match: in a watched folder until it changes, in
+  // another across forward typing within one completion burst.
   if (
-    wanted !== "" &&
     cached &&
+    cached.version === version &&
+    (version !== undefined || (wanted !== "" && wanted.startsWith(cached.lastQuery))) &&
     cached.data === data &&
     cached.folderMtime === folderMtime &&
     cached.indexMtime === indexMtime &&
     cached.ignoreMtime === ignoreMtime &&
-    now - cached.at < cacheTtlMs &&
-    wanted.startsWith(cached.lastQuery)
+    now - cached.at < ttl
   ) {
     cached.lastQuery = wanted;
     entries = cached.entries;
@@ -370,9 +378,10 @@ export async function filesOf(folder: string, home: string, query: string): Prom
       fileCache.delete(oldest);
     }
     // Automatically release memory when idle so large repo listings are never retained in heap.
-    const evict = setTimeout(() => fileCache.delete(real), cacheTtlMs);
+    const evict = setTimeout(() => fileCache.delete(real), ttl);
     evict.unref();
-    fileCache.set(real, { data, folderMtime, indexMtime, ignoreMtime, at: now, lastQuery: wanted, entries, evict });
+    const at = { folderMtime, indexMtime, ignoreMtime, version, at: now };
+    fileCache.set(real, { data, ...at, lastQuery: wanted, entries, evict });
   }
 
   // Bucket by match rank (0: basename prefix, 1: basename contains, 2: path contains) so we never sort lower-ranked

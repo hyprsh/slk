@@ -129,6 +129,7 @@ import {
   skillText,
 } from "./references.ts";
 import { createUploads, mostAttached } from "./uploads.ts";
+import { watchFolder, watchOf } from "./watch.ts";
 import { type WebKind, webMessage, webPrompt, withWebTools } from "./web.ts";
 
 export type EngineOptions = {
@@ -1342,7 +1343,10 @@ export async function openEngine({
       home,
       (folder) => {
         invalidateFiles(folder);
-        for (const listener of folderListeners) listener(folder);
+        // A watched folder tells by itself, with what the call changed; this has it tell also when it saw nothing.
+        const watched = watchOf(folder);
+        if (watched) watched.tell();
+        else folderChanged(folder);
       },
     ),
   );
@@ -1451,6 +1455,9 @@ export async function openEngine({
   const listeners = new Set<() => void>();
   /** Who hears of the folders whose files a call may have changed. */
   const folderListeners = new Set<(folder: string) => void>();
+  const folderChanged = (folder: string) => {
+    for (const listener of folderListeners) listener(folder);
+  };
   let changed = false;
   let last: Promise<unknown> = Promise.resolve();
   /**
@@ -2417,6 +2424,8 @@ export async function openEngine({
       const watch = await (await conversationOf(id)).watch(context, window);
       // Paths that repeat are sent once and then by a number, which the encoder counts for this watch alone.
       const wire = encoder();
+      const { folder } = thread(id);
+      const unwatch = isFolder(folder) ? watchFolder(folder, home, () => folderChanged(folder)) : () => {};
       return {
         view: withoutPictures(watch.value) as ThreadView,
         start(listener) {
@@ -2426,7 +2435,10 @@ export async function openEngine({
             }
           });
         },
-        stop: async () => void (await watch.stop()),
+        stop: async () => {
+          unwatch();
+          await watch.stop();
+        },
       };
     },
 

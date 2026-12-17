@@ -263,6 +263,7 @@ const SCRIPT_E2E_MAP: Record<string, readonly string[]> = {
 /** Slowest files first (LPT scheduling) so critical-path tests start at t=0 and shards balance evenly. */
 const WEIGHT_ORDER = [
   "test/thread.test.ts",
+  "test/watch.test.ts",
   "test/navigation.test.ts",
   "test/composer.test.ts",
   "test/push-page.test.ts",

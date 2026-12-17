@@ -20,6 +20,7 @@ import { mostLines, patchOf } from "./change.ts";
 import type { ChangedFile, FileChange, FileDiff, FileStatus, FolderChanges, Hidden, WriteDetails } from "./contract.ts";
 import { dataFolderPrefix, dataInodes, isBinary, readFd, realTarget, toolPath, within } from "./gate.ts";
 import { git } from "./references.ts";
+import { type Watched, watchOf } from "./watch.ts";
 
 /** The changed files a list holds at most; `more` says that there are more. */
 const mostFiles = 1000;
@@ -167,8 +168,11 @@ type Indexed = { oid: string; mode: string; ctime: bigint; mtime: bigint; ino: n
 /** A changed file of a folder, as the list finds it: what the last commit has of it, and what is there now. */
 type Found = { path: string; status: FileStatus; kept: Kept | undefined; size: number };
 
-/** What a folder of git's is: where its index is, the last commit's files, and the changed files, sorted. */
-type Scan = { branch: string | null; files: Found[]; more: boolean; read: Reader };
+/**
+ * What a folder of git's is: its branch, the changed files, sorted, what reads them, and which commit and index they were
+ * found by.
+ */
+type Scan = { branch: string | null; files: Found[]; more: boolean; read: Reader; state: string };
 
 /**
  * Reads a file of the folder as it is now: its size, its bytes (a link's target), and its mode as git writes it; or
@@ -306,12 +310,13 @@ function scanFile(folder: string, home: string, path: string): Promise<Scan | un
   return batch.scan;
 }
 
-/** Scans the folder, or with `only` those paths of it. */
+/** Scans the folder, or with `only` those paths of it, and with `below` also what is under them. */
 async function scanAnew(
   folder: string,
   home: string,
   ends: number,
   only?: ReadonlySet<string>,
+  below = false,
 ): Promise<Scan | undefined> {
   const at = only ? ["--", ...only] : [];
   const [where, ref, head, tree, index, others] = await Promise.all([
@@ -377,7 +382,9 @@ async function scanAnew(
   }
   // A file changed in the same moment as the index was written can look as git took it in: git reads it, and so does
   // this (git's "racily clean").
-  const written = statSync(resolve(folder, indexPath), { bigint: true, throwIfNoEntry: false })?.mtimeNs ?? 0n;
+  const indexFile = statSync(resolve(folder, indexPath), { bigint: true, throwIfNoEntry: false });
+  const written = indexFile?.mtimeNs ?? 0n;
+  const state = `${head?.out.toString("utf8")} ${written} ${indexFile?.ino} ${indexFile?.size}`;
   const untracked = paths(listed(others));
   const data = dataFolderPrefix(folder, home);
   const read = readerOf(folder, home);
@@ -396,7 +403,7 @@ async function scanAnew(
     if (!flush) {
       const path = all[i]!;
       // A path that is a folder now has git list what is in it.
-      if (only && !only.has(path)) continue;
+      if (only && !below && !only.has(path)) continue;
       if (performance.now() > ends) throw new Error("Listing the folder's changes took too long.");
       await breathe();
       // A path that is not UTF-8 cannot be opened by the name it was given here.
@@ -447,7 +454,7 @@ async function scanAnew(
     if (i < all.length) i -= 1;
   }
   const branch = full?.startsWith("refs/heads/") ? full.slice("refs/heads/".length) : null;
-  return { branch, files, more, read };
+  return { branch, files, more, read, state };
 }
 
 /** What `lstat` says of a path, in nanoseconds, or nothing, also when a file stands where a folder of it was. */
@@ -527,9 +534,85 @@ export async function folderChanges(
 ): Promise<FolderChanges> {
   const real = realFolder(folder, home);
   if (real === undefined) return { git: false, branch: null, files: [], more: false };
+  const watched = watchOf(real);
   const ends = performance.now() + listingMs;
-  const found = await scan(real, home);
-  if (!found) return ownChanges(real, await own());
+  const list = await (watched ? listWatched(watched, real, home) : listOf(real, await scan(real, home), ends));
+  return list ? list.changes : ownChanges(real, await own());
+}
+
+/** A list of a folder's changes, and which commit and index it was made by. */
+type List = { changes: FolderChanges; state: string };
+/** The list of a watched folder: when it was made, and when the last one was that looked everywhere. */
+type KeptList = List & { at: number; whole: number };
+/** How long a list is given again while nothing changed, as to a second client that was told of the same change. */
+const sameMs = 1000;
+/** How long after a list that looked everywhere the next ones may look only where something changed. */
+const partialMs = 10_000;
+
+/** The last list of each watched folder, which goes with its watch. */
+const lists = new WeakMap<Watched, KeptList>();
+/** The newest listing of each watched folder that is under way or waits for the one before it. */
+const listings = new WeakMap<Watched, { begun: boolean; list: Promise<List | undefined> }>();
+
+/**
+ * The list of a folder that is watched. Asked for after something changed, it looks only there, and the rest is as it
+ * was listed before; asked for when nothing did, as by a tab that opens, it looks everywhere. It also does so every
+ * `partialMs` while something always changes, and once that ends, so that a change that the system did not tell of is not
+ * missed for long. Clients that ask at once share a listing, but not one that had begun before the last change.
+ */
+function listWatched(watched: Watched, folder: string, home: string): Promise<List | undefined> {
+  const last = listings.get(watched);
+  if (last && (!last.begun || watched.paths?.size === 0)) return last.list;
+  const begin = () => {
+    listing.begun = true;
+    return relist(watched, folder, home);
+  };
+  const listing = {
+    begun: false,
+    list: (last?.list ?? Promise.resolve()).then(begin, begin).finally(() => {
+      if (listings.get(watched) === listing) listings.delete(watched);
+    }),
+  };
+  listings.set(watched, listing);
+  return listing.list;
+}
+
+async function relist(watched: Watched, folder: string, home: string): Promise<List | undefined> {
+  const { paths } = watched;
+  const before = lists.get(watched);
+  const at = performance.now();
+  if (before && paths?.size === 0 && at - before.at < sameMs) return before;
+  const ends = at + listingMs;
+  // What changes from here on is for the next list. A list that fails leaves none to go on from.
+  watched.paths = new Set();
+  lists.delete(watched);
+  if (before && !before.changes.more && paths && paths.size > 0 && at - before.whole < partialMs) {
+    const part = await listOf(folder, await scanAnew(folder, home, ends, paths, true), ends);
+    // Of another commit or index, the files that did not change may be listed otherwise too.
+    if (part && part.state === before.state && !part.changes.more) {
+      const parts = [...paths];
+      const same = before.changes.files.filter(
+        (file) => !parts.some((path) => file.path === path || file.path.startsWith(`${path}/`)),
+      );
+      const files = [...same, ...part.changes.files].sort((a, b) => (a.path < b.path ? -1 : 1));
+      if (files.length <= mostFiles) {
+        const list = { changes: { ...part.changes, files }, state: part.state, at, whole: before.whole };
+        lists.set(watched, list);
+        watched.tellLater();
+        return list;
+      }
+    }
+  }
+  // Anew: a scan that is under way may be from before what changed, and this list is kept.
+  const whole = performance.now();
+  const list = await listOf(folder, await scanAnew(folder, home, whole + listingMs), whole + listingMs);
+  if (list) lists.set(watched, { ...list, at: whole, whole });
+  return list;
+}
+
+/** The list of what a scan of a folder found, with the lines counted that can be by `ends`; nothing without git. */
+async function listOf(folder: string, found: Scan | undefined, ends: number): Promise<List | undefined> {
+  if (!found) return undefined;
   // The last commit's side of each file that is counted, within what is read at most.
   let budget = mostCounted;
   const wanted: string[] = [];
@@ -539,7 +622,7 @@ export async function folderChanges(
     wanted.push(file.kept.oid);
   }
   // Out of time: nothing more is asked of git, and nothing is counted.
-  const kept = await objects(real, performance.now() < ends ? wanted : []);
+  const kept = await objects(folder, performance.now() < ends ? wanted : []);
   const files: ChangedFile[] = [];
   let slice = performance.now();
   for (const file of found.files) {
@@ -567,7 +650,7 @@ export async function folderChanges(
     const { added, removed, hidden } = compare(before, now?.bytes, false);
     files.push({ ...listed, added, removed, hidden });
   }
-  return { git: true, branch: found.branch, files, more: found.more };
+  return { changes: { git: true, branch: found.branch, files, more: found.more }, state: found.state };
 }
 
 /** The change of one file that `folderChanges` lists, whole: what the tab shows when the file is opened. */

@@ -513,7 +513,7 @@ export type Calls = {
   commands: { args: { thread?: string; project?: string }; result: { commands: Named[]; skills: Named[] } };
   /**
    * The changes of a thread's folder, for the Changes tab: the files and their counts, without their diffs. Asked when
-   * the tab opens, after `changed` names the folder, and when the page becomes visible: nothing watches the folder.
+   * the tab opens, after `changed` names the folder, and when the page becomes visible.
    */
   changes: { args: { thread: string }; result: FolderChanges };
   /** One file of what `changes` lists, with its diff: asked when it is opened. Refused for a file without a change. */
@@ -597,8 +597,9 @@ export type HostMessage =
   /** Why the request `id` was refused or failed; without an id, why a message was not taken as a request at all. */
   | { type: "error"; id?: number; error: string }
   /**
-   * After a `write`, an `edit` or a command of a thread that works in `folder` has ended, to every client: what the
-   * folder holds may have changed, and a Changes tab of it asks for `changes` again.
+   * After a `write`, an `edit` or a command of a thread that works in `folder` has ended, and after anything else
+   * changed in it while a client has a thread of it open, to every client: what the folder holds may have changed, and
+   * a Changes tab of it asks for `changes` again.
    */
   | { type: "changed"; folder: string }
   /**

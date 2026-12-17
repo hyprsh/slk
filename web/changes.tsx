@@ -407,7 +407,7 @@ export type Title = "h3" | ComponentType<{ className: string; children: ReactNod
 /**
  * The Changes tab: the files of the thread's folder that changed since its last commit, untracked ones included, or
  * without git the thread's own writes and edits; each opens its diff. Asked for when it opens, when the host says the
- * folder may have changed, when the connection is back and when the page is shown again: nothing watches the folder.
+ * folder may have changed, when the connection is back and when the page is shown again.
  */
 export function Changes({
   sync,
