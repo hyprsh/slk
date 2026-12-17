@@ -700,6 +700,127 @@ test("while the host is away the field keeps its text and cannot send, and says 
   expect(await text(page)).toBe("");
 }, 20_000);
 
+test("a prompt whose answer was lost is back in the field, and leaves it once the host says that it has it", async () => {
+  await using engine = await start();
+  const thread = await threadOf(engine);
+  engine.provider.script({ chunks: ["Taken."] }, { chunks: ["Once."] });
+  const page = await newPage(browser);
+  // The page's connection is cut when it sends the next prompt (`request`), when the host has answered that (`answer`),
+  // or after that by hand (`hold`), and stays so until `away` is over.
+  let cut: "no" | "answer" | "hold" | "request" = "no";
+  let away = false;
+  let drop = () => {};
+  let held = false;
+  await page.routeWebSocket(/\/api\/ws$/, (socket) => {
+    if (away) return void socket.close();
+    const host = socket.connectToServer();
+    let sending: number | undefined;
+    drop = () => {
+      [cut, away] = ["no", true];
+      void host.close();
+      void socket.close();
+    };
+    socket.onMessage((message) => {
+      const { method, id } = JSON.parse(String(message)) as { method?: string; id?: number };
+      if (method === "send" && cut === "request") return drop();
+      if (method === "send" && (cut === "answer" || cut === "hold")) sending ??= id;
+      host.send(message);
+    });
+    host.onMessage((message) => {
+      const { type, id } = JSON.parse(String(message)) as { type: string; id?: number };
+      if (type !== "answer" || id !== sending) socket.send(message);
+      else if (cut === "answer") drop();
+      else held = true;
+    });
+  });
+  await page.goto(`${engine.url}/thread/${thread.id}#token=${engine.token}`);
+  await title(page, 1, "First prompt").waitFor();
+  const lost = page.getByRole("alert").getByText("The connection to slk was lost before it answered.");
+  const back = async () => {
+    away = false;
+    await page.evaluate("dispatchEvent(new Event('online'))");
+  };
+
+  // Taken by the host: what was typed after it stays.
+  cut = "answer";
+  await field(page).click();
+  await page.keyboard.type("Only once");
+  await page.keyboard.press("Enter");
+  await lost.waitFor();
+  expect(await text(page)).toBe("Only once");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("and more");
+  await back();
+  await title(page, 2, "Only once").waitFor();
+  await until(
+    () => text(page),
+    (now) => now === "and more",
+  );
+
+  // The page was closed meanwhile, which a phone does: the next one asks too.
+  await clear(page);
+  cut = "answer";
+  await page.keyboard.type("And again");
+  await page.keyboard.press("Enter");
+  await lost.waitFor();
+  away = false;
+  await page.reload();
+  await title(page, 2, "And again").waitFor();
+  await until(
+    () => text(page),
+    (now) => now === "",
+  );
+  expect(asked(engine).map((request) => request.messages.at(-1)!.content)).toEqual([
+    "First prompt",
+    "Only once",
+    "And again",
+  ]);
+
+  // Another prompt was sent while the first one's answer was waited for: that one was not sent, and stays.
+  cut = "hold";
+  engine.provider.script({ chunks: ["Alone."] });
+  await field(page).click();
+  await page.keyboard.type("Taken");
+  await page.keyboard.press("Enter");
+  await until(
+    () => held,
+    (held) => held,
+  );
+  await page.keyboard.type("Left");
+  await page.keyboard.press("Enter");
+  drop();
+  await until(
+    () => text(page),
+    (now) => now === "Left\nTaken",
+  );
+  await back();
+  await title(page, 2, "Taken").waitFor();
+  await until(
+    () => text(page),
+    (now) => now === "Left",
+  );
+  await clear(page);
+
+  // Not taken: it stays, and is sent by hand.
+  cut = "request";
+  await field(page).click();
+  await page.keyboard.type("Not yet");
+  await page.keyboard.press("Enter");
+  await lost.waitFor();
+  await back();
+  await until(
+    () => button(page, "Send").isEnabled(),
+    (enabled) => enabled,
+  );
+  expect(await text(page)).toBe("Not yet");
+  engine.provider.script({ chunks: ["Now."] });
+  await page.keyboard.press("Enter");
+  await title(page, 2, "Not yet").waitFor();
+  await engine.row(thread, (row) => row.state === "idle" && row.lastLine === "Now.");
+  expect(await text(page)).toBe("");
+  expect(await title(page, 2, "Not yet").count()).toBe(1);
+}, 30_000);
+
 /**
  * Counts what React does, which it tells its developer tools, in production too: in `window.commits` every time it
  * changes the page, and in `window.renders` every time it renders a block of a reply. Set before the page's scripts run.

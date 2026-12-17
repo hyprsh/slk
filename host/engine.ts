@@ -214,8 +214,11 @@ export type Engine = {
   /**
    * Sends a prompt, and returns once it is stored. While the thread works, the prompt is a follow-up: it waits in the
    * thread's queue, the document `pi.inbox` of its view, and is answered after the reply, one follow-up at a time.
+   * A prompt with a `key` that the thread has already taken one under changes nothing.
    */
-  send(thread: string, prompt: string, attachments?: readonly string[]): Promise<void>;
+  send(thread: string, prompt: string, attachments?: readonly string[], key?: string): Promise<void>;
+  /** Whether the thread has taken a prompt under `key`. */
+  sent(thread: string, key: string): Promise<boolean>;
   /**
    * Replaces the text of a follow-up that still waits in the queue. `followUp` is its id there. What it was sent with
    * stays, and `attachments` are added.
@@ -1384,6 +1387,9 @@ export async function openEngine({
   });
   /** One commit of pi-durable's: all of it is stored, or nothing. */
   const commit = <T>(write: (tx: Tx) => T | Promise<T>) => harness.commit(write, context);
+  /** Whether a thread has a prompt that was sent under `key`: pi-durable keeps the key with the prompt. */
+  const taken = async (id: string, key: string) =>
+    (await commit((tx) => tx.submissionByRequest(Number(thread(id).id) as ConversationId, key))) !== undefined;
   const conversationOf = async (thread: string) =>
     (await harness.conversation(Number(thread) as ConversationId, context))!;
 
@@ -2191,9 +2197,12 @@ export async function openEngine({
         return threadOf(next);
       }),
 
-    send: (id, prompt, attachments = []) =>
+    sent: (id, key) => change(() => taken(id, key)),
+
+    send: (id, prompt, attachments = [], key) =>
       change(async () => {
         const next = thread(id).copy();
+        if (key !== undefined && (await taken(id, key))) return;
         if (prompt.trim() === "") throw new Error("Enter a prompt.");
         // Refused before anything is stored, and nothing creates the folder again.
         if (!isFolder(next.folder)) throw new Error(`This thread's folder is missing: ${next.folder}`);
@@ -2217,7 +2226,7 @@ export async function openEngine({
               if (item.mode === "steer") item.mode = "followUp";
             }
           }
-          const input = { type: "input", content, onAbort: "keep", entry } as const;
+          const input = { type: "input", content, onAbort: "keep", entry, requestId: key } as const;
           next.pending = [...next.pending, Number(await conversation.admit(tx, input))];
           await storeThread(tx, next);
         });

@@ -7,7 +7,7 @@ import type { Engine, ThreadChange } from "../host/engine.ts";
 import type { Providers } from "../host/providers.ts";
 import type { Push } from "../host/push.ts";
 import { createTransport } from "../host/transport.ts";
-import { connect, type Gap, type TranscriptView } from "../web/sync.ts";
+import { connect, type Gap, Lost, type TranscriptView } from "../web/sync.ts";
 import { partial, start, transcript } from "./engine.ts";
 import { until, when } from "./host.ts";
 
@@ -124,10 +124,15 @@ test("refuses every message that is not as the contract says, and takes the next
     await refused("editFollowUp", { thread: id, id: 1, prompt: "Hello" }, "The thread must be an id.");
     await refused("removeFollowUp", { thread: id, id: 1 }, "The thread must be an id.");
     await refused("sendFollowUps", { thread: id }, "The thread must be an id.");
+    await refused("sent", { thread: id, key: "key" }, "The thread must be an id.");
     await refused("stop", { thread: id }, "The thread must be an id.");
     await refused("open", { thread: id }, "The thread must be an id.");
     await refused("close", { thread: id }, "The thread must be an id.");
     await refused("entries", { thread: id, order: "ascending", limit: 1 }, "The thread must be an id.");
+  }
+  for (const key of [null, 1, "", "a key", long(65)]) {
+    await refused("send", { thread: thread.id, prompt: "Hello", key }, "The key must be 1 to 64 letters or digits.");
+    await refused("sent", { thread: thread.id, key }, "The key must be 1 to 64 letters or digits.");
   }
   const whole = `must be a whole number from 0 to ${Number.MAX_SAFE_INTEGER}.`;
   for (const entry of [null, "1", -1, 1.5, 2 ** 60, Number.NaN]) {
@@ -503,6 +508,42 @@ test("a request that the connection was lost under fails, and is not sent again"
   expect(await host.row(thread, (row) => row.state === "idle")).toMatchObject({ title: "Hello", lastLine: "Hi." });
   expect(transcript((await host.watch(thread.id)).view)).toEqual(["Hello", "Hi."]);
   expect(host.requests()).toHaveLength(1);
+});
+
+test("a prompt that is sent again with its key is taken once, also by the next host, and the host says which it has", async () => {
+  const first = await start();
+  const project = await first.project();
+  const [thread, other] = [await first.thread(project), await first.thread(project)];
+  const failing = first.client();
+  await when(failing.status, connected);
+  first.provider.script({ chunks: ["Hi."] });
+  expect(await failing.sent(thread.id, "key-1")).toBe(false);
+  // The host stores the prompt, and the connection is cut before its answer.
+  failing.deafen();
+  const lost = failing.send(thread.id, "Hello", undefined, "key-1");
+  await first.row(thread, (row) => row.state === "idle" && row.lastLine === "Hi.");
+  failing.sockets.at(-1)!.close();
+  await expect(lost).rejects.toBeInstanceOf(Lost);
+  await when(failing.status, connected);
+  expect(await failing.sent(thread.id, "key-1")).toBe(true);
+  const { activity } = await first.row(thread, () => true);
+  await failing.send(thread.id, "Hello", undefined, "key-1");
+  expect(transcript((await first.watch(thread.id)).view)).toEqual(["Hello", "Hi."]);
+  expect(await first.row(thread, () => true)).toMatchObject({ state: "idle", activity });
+
+  // Kept with the thread, not by the host's process; and a key is of one thread.
+  await first.stop({ keep: true });
+  await first.provider.stop();
+  await using host = await start({ folder: first.folder });
+  await host.sync.send(thread.id, "Hello", undefined, "key-1");
+  expect(await host.sync.sent(thread.id, "key-1")).toBe(true);
+  expect(await host.sync.sent(other.id, "key-1")).toBe(false);
+  expect(transcript((await host.watch(thread.id)).view)).toEqual(["Hello", "Hi."]);
+  expect(host.requests()).toEqual([]);
+  host.provider.script({ chunks: ["Hi again."] });
+  await host.sync.send(thread.id, "Hello", undefined, "key-2");
+  await host.row(thread, (row) => row.state === "idle" && row.lastLine === "Hi again.");
+  expect(transcript((await host.watch(thread.id)).view)).toEqual(["Hello", "Hi.", "Hello", "Hi again."]);
 });
 
 test("a client of another build is told so, once, and gets nothing else", async () => {

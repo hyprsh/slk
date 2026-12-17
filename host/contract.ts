@@ -411,8 +411,12 @@ export type Calls = {
   /**
    * Sends a prompt. The answer comes once it is stored; the reply comes as changes of the thread. While the thread
    * works, the prompt is a follow-up: it waits in the thread's queue, which the thread's view holds (`pi.inbox`).
+   * `key` is the client's own name for this prompt: the host takes one prompt of a thread under a key, and answers
+   * every later one as it did the first, so a prompt whose answer was lost can be sent again.
    */
-  send: { args: { thread: string; prompt: string; attachments?: string[] }; result: null };
+  send: { args: { thread: string; prompt: string; attachments?: string[]; key?: string }; result: null };
+  /** Whether the host took a prompt of the thread under `key`, as a client asks whose connection was lost meanwhile. */
+  sent: { args: { thread: string; key: string }; result: boolean };
   /**
    * Replaces the text of a follow-up that waits in the queue. `id` is the follow-up's in the view. It keeps what it was
    * sent with, and `attachments` are added to that.

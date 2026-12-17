@@ -80,7 +80,7 @@ Code, API and UI use these words. Never use "session".
 ## Transport
 
 - **One WebSocket per client** (`/api/`): JSON messages validated strictly in `host/transport.ts`, with chord compact ops for thread updates (`web/sync.ts` is the only client file importing pi-durable/chord, size-gated to ensure tree-shaking).
-- **Backpressure & reconnect:** whole project/thread lists are sent on change. Slow clients keep at most one in-flight update per open thread; pi-durable folds intermediate changes. Reconnects resume from the last seen entry (`from`) or insert a gap marker; in-flight requests fail on drop and are never auto-retried.
+- **Backpressure & reconnect:** whole project/thread lists are sent on change. Slow clients keep at most one in-flight update per open thread; pi-durable folds intermediate changes. Reconnects resume from the last seen entry (`from`) or insert a gap marker; in-flight requests fail on drop and are never auto-retried. A `send` carries a key the client made, stored with the prompt as pi-durable's `requestId`: the host takes one prompt per key and thread, and `sent` tells a client that lost the answer whether the prompt arrived.
 
 ## Toolchain, verification & budgets
 

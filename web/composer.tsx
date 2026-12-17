@@ -12,6 +12,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -25,7 +26,7 @@ import type { Attached } from "./attach.tsx";
 import type { Handle } from "./completion.tsx";
 import { useMenus } from "./menus.ts";
 import type { Reader } from "./reader.ts";
-import { type OpenThread, questionsOf, queueOf, type Status, type Sync } from "./sync.ts";
+import { Lost, type OpenThread, questionsOf, queueOf, type Status, type Sync } from "./sync.ts";
 
 /** The efforts, least first, as the list and the button name them. */
 const efforts: Record<Effort, string> = {
@@ -73,6 +74,15 @@ type Asks = { provider: string; id: string; effort: Effort };
 
 /** Where the text of a field is kept: one for each thread, and one for the thread that is started in a project. */
 const draftOf = (subject: string) => `slk-draft:${subject}`;
+
+/**
+ * A prompt of a thread whose answer was lost with the connection: it is back in the thread's draft, and the host may
+ * have it. `key` is what it was sent under, and `files` the ids of those it was sent with. Kept with the draft, for a
+ * page that is closed meanwhile.
+ */
+type LostPrompt = { key: string; text: string; files: string[] };
+const lostOf = (subject: string) => `slk-lost:${subject}`;
+const lostAt = (subject: string) => JSON.parse(kept(lostOf(subject)) ?? "null") as LostPrompt | null;
 
 /**
  * Keeps what is typed at the place it is turned to, a moment after the last key: writing the whole text for every key
@@ -302,6 +312,8 @@ export default function Composer({
    */
   const started = useRef(false);
   const saving = useRef(false);
+  /** The thread whose draft may hold a prompt that the host has, until the host has said so: nothing of it is sent. */
+  const unsure = useRef<string>(undefined);
   const [starting, setStarting] = useState(false);
   /** Counts the times the field turned to a follow-up or away from one: what a save that returns late is of. */
   const turns = useRef(0);
@@ -454,6 +466,45 @@ export default function Composer({
     drafts.touch();
   }
   /**
+   * Takes a prompt that the host has after all out of the draft of `at`, where `giveBack` put it, and leaves the lines
+   * before and after it. One that was changed there stays: it is another prompt now.
+   */
+  function takeBack(at: string, lost: LostPrompt) {
+    const inField = shown.current === at && drafts.turned();
+    const draft = `\n${inField ? textOf(field.current!) : (kept(draftOf(at)) ?? "")}\n`;
+    const start = draft.indexOf(`\n${lost.text}\n`);
+    if (start < 0) return;
+    const [before, after] = [draft.slice(1, start), draft.slice(start + lost.text.length + 2, -1)];
+    const rest = before && after ? `${before}\n${after}` : before || after;
+    if (inField) show(rest);
+    keep(draftOf(at), rest);
+    setProblem((problem) => (problem?.at === at ? undefined : problem));
+    if (lost.files.length > 0) void load().then((loaded) => loaded.remove(at, lost.files));
+  }
+  /** Asks whether the host has the prompt of this thread whose answer was lost, if there is one. */
+  const askForLost = useEffectEvent(() => {
+    const lost = thread && lostAt(subject);
+    if (!lost) return;
+    unsure.current = subject;
+    sync
+      .sent(thread.id, lost.key)
+      .then(
+        (sent) => {
+          if (!sent) return;
+          if (lostAt(subject)?.key === lost.key) keep(lostOf(subject), "");
+          takeBack(subject, lost);
+        },
+        // The connection was lost again: it is asked once there is the next one.
+        () => {},
+      )
+      .finally(() => {
+        if (unsure.current === subject) unsure.current = undefined;
+      });
+  });
+  useEffect(() => {
+    if (!offline) askForLost();
+  }, [offline, subject]);
+  /**
    * Answers the question `question` of a thread with a text, and gives it back if the host refuses it: the question
    * was answered meanwhile, on this device or on another, or the reply was stopped. The view goes to the thread's end,
    * where the reply goes on.
@@ -477,13 +528,22 @@ export default function Composer({
     const sending = Promise.withResolvers<void>();
     order.current = sending.promise;
     let sent = noFiles;
+    let key: string = crypto.randomUUID();
     try {
       await adds.current;
       const loaded = await script.current;
       sent = (await loaded?.take(from)) ?? noFiles;
       await before;
-      await sync.send(to, text, sent.length > 0 ? await loaded!.upload(to, sent) : undefined);
+      // The same prompt again, with the same files, goes under the same key: the host does not take it twice.
+      const lost = lostAt(`thread:${to}`);
+      if (lost?.text === text && lost.files.join() === sent.map((file) => file.id).join()) key = lost.key;
+      await sync.send(to, text, sent.length > 0 ? await loaded!.upload(to, sent) : undefined, key);
+      keep(lostOf(`thread:${to}`), "");
     } catch (error) {
+      if (error instanceof Lost) {
+        const files = sent.map((file) => file.id);
+        keep(lostOf(`thread:${to}`), JSON.stringify({ key, text, files } satisfies LostPrompt));
+      }
       failed(`thread:${to}`)(error);
       giveBack(`thread:${to}`, text);
       if (sent.length > 0) await (await script.current)!.add(`thread:${to}`, sent, true);
@@ -553,7 +613,7 @@ export default function Composer({
   /** What Enter and the button do with a text: nothing while it cannot be sent, so that it stays in the field. */
   function submit() {
     const text = textOf(field.current!).trimEnd();
-    if (text.trim() === "" || offline || started.current || saving.current) return;
+    if (text.trim() === "" || offline || started.current || saving.current || unsure.current === subject) return;
     if (editing !== undefined) return void save(editing, text);
     // While a question waits, what is sent answers it, and is no follow-up: the question that waited first when the
     // text was begun. The host refuses the text when that one was answered meanwhile, and does not take it for another.

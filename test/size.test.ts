@@ -26,7 +26,8 @@ const sync = 6000;
 // picker, paste, drop and sending with files, a picture of the folder in a reply, and the loader of a prompt's files.
 // And by the 2,001 bytes #20's rich content added: the definitions given to every block, the walk that finds
 // paths, threads and entities, a reply's ticks, and the loaders of its five scripts.
-const afterFirstPaint = 63_513;
+// And to 64,800: the 1,000 bytes above had been used up, and #56's keys of lost prompts added 250.
+const afterFirstPaint = 64_800;
 /** The budget of the executable, in bytes (docs/architecture.md, Budgets: 80 MB, decimal). */
 const binary = 80_000_000;
 

@@ -287,6 +287,13 @@ export type SyncOptions = {
 
 export type Sync = ReturnType<typeof connect>;
 
+/** Why a request failed whose answer was lost with the connection: the host may have done what it asked. */
+export class Lost extends Error {
+  constructor() {
+    super("The connection to slk was lost before it answered.");
+  }
+}
+
 /** What a request waits for: the result, the host's error, or the loss of the connection before either came. */
 type Pending = { done(result: unknown): void; fail(error: string): void; lost(): void };
 
@@ -490,14 +497,14 @@ export function connect(options: SyncOptions) {
 
   /**
    * Asks the host and returns its answer, or throws its error. Without a connection it throws at once, and when the
-   * connection is lost before the answer too: nothing is sent again, because a prompt sent twice is worse than an error.
+   * connection is lost before the answer too (`Lost`): nothing is sent again by itself.
    */
   function call<M extends Method>(method: M, args: Calls[M]["args"]): Promise<Calls[M]["result"]> {
     return new Promise((resolve, reject) => {
       const sent = request(method, args, {
         done: resolve as (result: unknown) => void,
         fail: (error) => reject(new Error(error)),
-        lost: () => reject(new Error("The connection to slk was lost before it answered.")),
+        lost: () => reject(new Lost()),
       });
       if (!sent) reject(new Error("Not connected to slk."));
     });
@@ -605,7 +612,10 @@ export function connect(options: SyncOptions) {
         effort?: Effort;
       },
     ) => call("updateThread", { ...change, id }),
-    send: (thread: string, prompt: string, attachments?: string[]) => call("send", { thread, prompt, attachments }),
+    /** Sends a prompt. The host takes one under a `key`: after `Lost` it can be sent again, or asked about with `sent`. */
+    send: (thread: string, prompt: string, attachments?: string[], key?: string) =>
+      call("send", { thread, prompt, attachments, key }),
+    sent: (thread: string, key: string) => call("sent", { thread, key }),
     editFollowUp: (thread: string, id: number, prompt: string, attachments?: string[]) =>
       call("editFollowUp", { thread, id, prompt, attachments }),
     removeFollowUp: (thread: string, id: number) => call("removeFollowUp", { thread, id }),

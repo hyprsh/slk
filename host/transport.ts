@@ -129,6 +129,13 @@ function attachments(value: unknown): string[] {
     return one;
   });
 }
+/** The client's name for a prompt that it sends. */
+function promptKey(value: unknown): string {
+  if (typeof value !== "string" || !/^[\w-]{1,64}$/.test(value)) {
+    throw new Refused("The key must be 1 to 64 letters or digits.");
+  }
+  return value;
+}
 /** A key of a push subscription, in URL-safe base64: `bytes` long, and of a public key, a point of P-256 uncompressed. */
 function pushKey(value: unknown, name: string, bytes: number): string {
   const key = typeof value === "string" && /^[\w-]+$/.test(value) ? Buffer.from(value, "base64url") : undefined;
@@ -312,10 +319,15 @@ export function createTransport(build: string, push: Push, providers: Providers)
         return answer(await engine.updateThread(id(args.id, "thread"), change));
       }
       case "send": {
-        const args = fields(given, ["thread", "prompt", "attachments"]);
+        const args = fields(given, ["thread", "prompt", "attachments", "key"]);
         const prompt = text(args.prompt, "prompt", maxPrompt);
-        await engine.send(id(args.thread, "thread"), prompt, attachments(args.attachments));
+        const key = args.key === undefined ? undefined : promptKey(args.key);
+        await engine.send(id(args.thread, "thread"), prompt, attachments(args.attachments), key);
         return answer(null);
+      }
+      case "sent": {
+        const args = fields(given, ["thread", "key"]);
+        return answer(await engine.sent(id(args.thread, "thread"), promptKey(args.key)));
       }
       case "editFollowUp": {
         const args = fields(given, ["thread", "id", "prompt", "attachments"]);

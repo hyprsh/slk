@@ -268,7 +268,7 @@ Edge cases: folding and unfolding preserves scroll position, drafts, and DOM, ha
 - Strictly read-only offline: actions fail immediately, nothing queues, and drafts stay local. Reconnects with backoff up to 5 s (and immediately on visibility/online). Dead sockets are detected by ping (1.5 s on wake, 25 s idle).
 - Host client updates show `"Update available · Reload"` in the connection bar rather than reloading automatically; drafts survive Reload.
 
-Edge cases: a prompt whose response was lost mid-drop is not auto-resent. Signing out (or a 401) clears cached host state on the device.
+Edge cases: a prompt whose response was lost mid-drop is not auto-resent: it goes back into the draft, and leaves it on reconnect if the host has it after all (also after the page was closed). Sending the same text again never makes a second prompt. Signing out (or a 401) clears cached host state on the device.
 
 ## Push
 

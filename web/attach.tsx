@@ -88,6 +88,15 @@ export async function add(key: string, files: readonly (File | Attached)[], befo
   set(key, before ? [...added, ...kept] : [...kept, ...added]);
 }
 
+/** Takes the files with these ids out of a draft. */
+export async function remove(key: string, ids: readonly string[]) {
+  await read(key);
+  set(
+    key,
+    filesOf(key).filter((file) => !ids.includes(file.id)),
+  );
+}
+
 /** Takes a draft's files away to send them. */
 export async function take(key: string) {
   await read(key);
@@ -187,16 +196,7 @@ export function Files({
     <>
       <div className="mx-[4px] mb-[7px] flex flex-wrap gap-2">
         {files.map((file) => (
-          <Chip
-            key={file.id}
-            file={file}
-            remove={() =>
-              set(
-                at,
-                files.filter((one) => one !== file),
-              )
-            }
-          />
+          <Chip key={file.id} file={file} remove={() => void remove(at, [file.id])} />
         ))}
       </div>
       {model && !model.images && files.some((file) => file.blob.type.startsWith("image/")) && (
