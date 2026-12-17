@@ -43,11 +43,14 @@ const atEnd = (page: Page) =>
     () => place(page),
     ({ fromEnd }) => fromEnd < 2,
   );
-/** How far below the top of the view an element is. */
+/** How far below the top of the view an element is. Not while the view slides in, when that is a fraction of a pixel off. */
 const below = (element: Locator) =>
   inPage<number>(
     element,
-    `return element.getBoundingClientRect().top - document.querySelector("[data-view]").getBoundingClientRect().top`,
+    `const view = document.querySelector("[data-view]");
+    return Promise.all(view.getAnimations().map((one) => one.finished)).then(
+      () => element.getBoundingClientRect().top - view.getBoundingClientRect().top,
+    )`,
   );
 /** Scrolls the view as a wheel does, and waits until the page has heard of it. */
 async function scrollBy(page: Page, distance: number) {
