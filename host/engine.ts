@@ -91,6 +91,7 @@ import type {
   FileDiff,
   FileList,
   FolderChanges,
+  Issue,
   Model,
   Named,
   NewWorktree,
@@ -116,6 +117,7 @@ import { changeOf } from "./change.ts";
 import { branchOf, counted, fileOf, folderChanges, folderFile, type OwnChange, writeDetails } from "./changes.ts";
 import { callKey, envPath, isDataFile, realTarget, toolPath, within } from "./gate.ts";
 import { workerImages } from "./images.ts";
+import { issuesOf } from "./issues.ts";
 import { logError } from "./log.ts";
 import { filesIn, picture } from "./pictures.ts";
 import type { Providers } from "./providers.ts";
@@ -214,6 +216,8 @@ export type Engine = {
   createThread(input: { project: string; model: Model; effort: Effort }, worktree?: string): Promise<Thread>;
   /** The worktree that a thread of the project would get for a prompt, or nothing. */
   worktree(project: string, prompt: string): Promise<NewWorktree | null>;
+  /** The open issues of a project's repository on GitHub (host/issues.ts). */
+  issues(project: string): Promise<Issue[]>;
   /**
    * Renames a thread, pins or unpins it, archives or restores it, marks it read or unread, or changes the model and
    * the effort that its next request asks with: a reply that is being written is finished with the ones it began with.
@@ -2361,6 +2365,12 @@ export async function openEngine({
     },
 
     worktree: async (id, prompt) => newWorktree(project(id).folder, prompt),
+
+    async issues(id) {
+      const { folder } = project(id);
+      if (!isFolder(folder)) throw new Error(`This project's folder is missing: ${folder}`);
+      return issuesOf(folder);
+    },
 
     createThread: async ({ project: id, model, effort }, worktree) => {
       if (worktree === undefined) return createIn("", id, model, effort);

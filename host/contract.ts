@@ -350,6 +350,9 @@ export type FileList = { files: string[]; more: boolean };
  */
 export type NewWorktree = { branch: string; folder: string; from: string | null };
 
+/** An open issue of a project's repository on GitHub. Others may have written its title. `updatedAt` is an ISO time. */
+export type Issue = { number: number; title: string; url: string; updatedAt: string };
+
 /** One conversation with the agent, as a row of a list shows it. */
 export type Thread = {
   id: string;
@@ -416,6 +419,8 @@ export type Calls = {
   createThread: { args: { project: string; model: Model; effort: Effort; worktree?: string }; result: Thread };
   /** The worktree that a new thread of the project would get for `prompt`; `null` when there can be none. */
   worktree: { args: { project: string; prompt: string }; result: NewWorktree | null };
+  /** The open issues of the project's repository on GitHub, the newest first, at most 100. */
+  issues: { args: { project: string }; result: Issue[] };
   /**
    * Changes a thread's row. A `model` or an `effort` is what the thread's next request asks with: the model must be one
    * of the host's, and the effort one of that model's.

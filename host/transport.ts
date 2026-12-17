@@ -356,6 +356,10 @@ export function createTransport(build: string, push: Push, providers: Providers)
         const args = fields(given, ["project", "prompt"]);
         return answer(await engine.worktree(id(args.project, "project"), text(args.prompt, "prompt", maxPrompt)));
       }
+      case "issues": {
+        const args = fields(given, ["project"]);
+        return answer(await engine.issues(id(args.project, "project")));
+      }
       case "updateThread": {
         const args = fields(given, ["id", "title", "pinned", "archived", "unread", "model", "effort"]);
         const change = {
