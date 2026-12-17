@@ -17,6 +17,10 @@ export type Uploaded = { id: string };
  * `POST /api/answer` is how the iOS app answers from a notification, where no page runs: its body is the arguments of
  * `decide` or of `answer` (`Calls`). The host answers 204, or 400 or 413 with the reason as text.
  *
+ * `POST /api/live` is how the app gives a token of ActivityKit's, which it also gets in the background: `token` in hex
+ * and `environment` as of `ApnsDevice`, and `thread` when it is of that thread's Live Activity, not the one that starts
+ * them. Answered alike.
+ *
  * The other files of `/api/` are pictures, answered with `nosniff` and a sandbox, or 404 with the reason as text:
  * - `GET /api/attachment?thread=<id>&entry=<id>&image=<n>`: the `n`th picture, from 0, a prompt was sent with.
  * - `GET /api/file?thread=<id>&path=<path>`: a picture of the thread's folder (PNG, JPEG, GIF or WebP), which a reply

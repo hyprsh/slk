@@ -3,3 +3,4 @@ build/
 Sources/Info.plist
 Sources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
 Sources/slk.entitlements
+Widgets/Info.plist

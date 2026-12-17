@@ -34,6 +34,19 @@ export type ApnsReceived = {
   };
 };
 
+/** What a push of a Live Activity holds in place of a notification's payload. */
+export type LiveReceived = {
+  aps: {
+    timestamp: number;
+    event: "start" | "update" | "end";
+    "content-state": { title: string; line: string; waits: boolean };
+    "stale-date": number;
+    "dismissal-date"?: number;
+    attributes?: { thread: string; project: string; began: number };
+    "attributes-type"?: string;
+  };
+};
+
 /** The environment that has a host trust the service's certificate and send to `production` and `sandbox`. */
 export const apnsEnvironment = (production: { origin: string }, sandbox = production) => ({
   NODE_EXTRA_CA_CERTS: makeCertificate().file,
@@ -76,7 +89,8 @@ export function startApnsService(like?: { keyId: string; pair: { publicKey: KeyO
       throw new Error("the provider token's signature is wrong");
     }
     const decode = (part: string) => JSON.parse(Buffer.from(part, "base64url").toString());
-    if (request.headers.get("apns-topic") !== topic)
+    const live = request.headers.get("apns-push-type") === "liveactivity";
+    if (request.headers.get("apns-topic") !== (live ? `${topic}.push-type.liveactivity` : topic))
       throw new Error(`the topic is ${request.headers.get("apns-topic")}`);
     return {
       device,

@@ -1,0 +1,233 @@
+// The Live Activities of the slk app on iOS (host/live.ts): a thread that works for a while gets one on every device
+// that gave a token to start it, its own token then gets what the thread does, and its end. Against the fake APNs.
+import { expect, test } from "bun:test";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { apnsEnvironment, deviceToken, type LiveReceived, startApnsService } from "./apns-service.ts";
+import { start } from "./engine.ts";
+import { newFolder, until } from "./host.ts";
+import type { Reply } from "./provider.ts";
+
+async function liveHost(times = "150,50") {
+  const service = startApnsService();
+  const folder = newFolder();
+  service.install(join(folder, "data"));
+  const env = { ...apnsEnvironment(service), SLK_TEST_LIVE: times };
+  const host = await start({ folder, env });
+  const give = (token: string, thread?: string, cookie = host.cookie) =>
+    fetch(`${host.url}/api/live`, {
+      method: "POST",
+      headers: { cookie },
+      body: JSON.stringify({ token, environment: "production", thread }),
+    });
+  /** What APNs took for a token, as `event line`. */
+  const told = (token: string) =>
+    service.received
+      .filter(({ device }) => device === token)
+      .map(({ payload }) => (payload as unknown as LiveReceived).aps)
+      .map((aps) => `${aps.event} ${aps["content-state"].line}`);
+  const dispose = host[Symbol.asyncDispose];
+  return Object.assign(host, {
+    service,
+    env,
+    give,
+    told,
+    async [Symbol.asyncDispose]() {
+      await dispose();
+      await service.stop();
+    },
+  });
+}
+
+test("a thread that works for a while has a Live Activity: started, told what it does and that it waits, and ended", async () => {
+  await using host = await liveHost();
+  const { service, told, give } = host;
+  const [phone, duo] = [deviceToken(), deviceToken()];
+  expect((await give(phone, undefined, "")).status).toBe(401);
+  expect((await give("xyz")).status).toBe(400);
+  expect((await give(phone)).status).toBe(204);
+  expect((await give(duo)).status).toBe(204);
+  const project = await host.project("Ridgeline");
+  await host.sync.updateProject(project.id, { allowAll: true });
+  const thread = await host.thread(project);
+  host.provider.script(
+    { chunks: [], tool: { name: "bash", args: { command: "sleep 2", description: "Waits." } } },
+    {
+      chunks: [],
+      tool: { name: "ask_user", args: { question: "Which clock?", options: [{ title: "A" }, { title: "B" }] } },
+    },
+    { chunks: ["It is clock B."] },
+  );
+  await host.sync.send(thread.id, "Plan the walk");
+  await service.until(2);
+  expect([told(phone), told(duo)]).toEqual([["start Running sleep 2"], ["start Running sleep 2"]]);
+  const [first] = service.received;
+  expect(first).toMatchObject({ pushType: "liveactivity", priority: "10" });
+  const { aps } = first!.payload as unknown as LiveReceived;
+  expect(aps).toMatchObject({
+    "attributes-type": "ThreadAttributes",
+    attributes: { thread: thread.id, project: "Ridgeline" },
+    "content-state": { title: "Plan the walk", waits: false },
+    alert: { title: "Ridgeline · Plan the walk", body: "Running sleep 2" },
+    "input-push-token": 1,
+  });
+  expect(Math.abs(aps.attributes!.began - Date.now() / 1000)).toBeLessThan(10);
+  expect(aps["stale-date"] - aps.timestamp).toBe(900);
+
+  // The app gives the activity's own token, which gets what is so by then, and every change.
+  const activity = deviceToken();
+  expect((await give(activity, thread.id)).status).toBe(204);
+  await until(
+    () => told(activity),
+    (list) => list.at(-1) === "update Asks you a question",
+  );
+  expect(told(activity)[0]).toBe("update Running sleep 2");
+  const waiting = service.received.findLast(({ device }) => device === activity)!;
+  expect(waiting.priority).toBe("10");
+
+  await host.sync.stopThread(thread.id);
+  await until(
+    () => told(activity),
+    (list) => list.at(-1) === "end Stopped",
+  );
+  const last = service.received.findLast(({ device }) => device === activity)!.payload as unknown as LiveReceived;
+  expect(last.aps["dismissal-date"]).toBe(last.aps.timestamp);
+  // Nothing more to it, and the devices keep the tokens that start the next one.
+  const file = join(host.home, "apns-live.json");
+  expect(JSON.parse(readFileSync(file, "utf8")).map(({ token }: { token: string }) => token)).toEqual([phone, duo]);
+  expect(statSync(file).mode & 0o777).toBe(0o600);
+  // The token of one that has ended meanwhile gets the end.
+  const late = deviceToken();
+  await give(late, thread.id);
+  await until(
+    () => told(late),
+    (list) => list.length === 1,
+  );
+  expect(told(late)).toEqual(["end Stopped"]);
+  expect(service.refused).toEqual([]);
+}, 20_000);
+
+test("a short reply has no Live Activity, nor has a thread that a visible page shows; a token that is gone is forgotten", async () => {
+  await using host = await liveHost("400,50");
+  const { service, told, give } = host;
+  const phone = deviceToken();
+  await give(phone);
+  const project = await host.project("Ridgeline");
+  await host.sync.updateProject(project.id, { allowAll: true });
+  await host.ask(await host.thread(project), "Hello", "Hi.");
+  await Bun.sleep(600);
+  expect(told(phone)).toEqual([]);
+
+  const thread = await host.thread(project);
+  host.sync.present(thread.id, true);
+  host.provider.script(
+    {
+      chunks: [],
+      tool: { name: "bash", args: { command: "echo --password hunter2secret; sleep 3", description: "Waits." } },
+    },
+    { chunks: ["Done."] },
+  );
+  await host.sync.send(thread.id, "Wait");
+  await Bun.sleep(900);
+  expect(told(phone)).toEqual([]);
+  // The page is hidden: the thread still works, and has one then.
+  service.answer(phone, { status: 410, reason: "Unregistered" });
+  host.sync.present(thread.id, false);
+  await service.until(1);
+  expect(told(phone)).toEqual(["start Running a command"]);
+  await until(
+    () => readFileSync(join(host.home, "apns-live.json"), "utf8"),
+    (text) => text === "[]",
+  );
+}, 20_000);
+
+test("an activity outlives the host: the next one ends it", async () => {
+  await using first = await liveHost();
+  const { service, told, give } = first;
+  await give(deviceToken());
+  const project = await first.project("Ridgeline");
+  await first.sync.updateProject(project.id, { allowAll: true });
+  const thread = await first.thread(project);
+  first.provider.script({ chunks: [], tool: { name: "bash", args: { command: "sleep 30", description: "Waits." } } });
+  await first.sync.send(thread.id, "Wait");
+  await service.until(1);
+  const activity = deviceToken();
+  await give(activity, thread.id);
+  await service.until(2);
+  await first.stop({ keep: true });
+  await using second = await start({
+    folder: first.folder,
+    env: first.env,
+    replies: [{ chunks: ["It was interrupted."] }],
+  });
+  await until(
+    () => told(activity),
+    (list) => list.at(-1) === "end Finished",
+  );
+  expect((await second.row(thread, (row) => row.state === "idle")).lastLine).toBe("It was interrupted.");
+}, 20_000);
+
+/** A reply that runs a command which names itself, for `seconds`. */
+const runs = (command: string): Reply => ({
+  chunks: [],
+  tool: { name: "bash", args: { command, description: "Waits." } },
+});
+
+test("the token of an earlier run's activity ends that one, and the next run still has one of its own", async () => {
+  await using host = await liveHost("400,50");
+  const { service, told, give } = host;
+  const phone = deviceToken();
+  await give(phone);
+  const project = await host.project("Ridgeline");
+  await host.sync.updateProject(project.id, { allowAll: true });
+  const thread = await host.thread(project);
+  host.provider.script(runs("sleep 1"), { chunks: ["One."] });
+  await host.sync.send(thread.id, "First");
+  await service.until(1);
+  await host.row(thread, (row) => row.state === "idle");
+  // The device is gone with its last token, and gives a new one: the next run starts again.
+  service.answer(phone, { status: 410, reason: "Unregistered" });
+  host.provider.script(runs("sleep 3"), { chunks: ["Two."] });
+  await host.sync.send(thread.id, "Second");
+  const late = deviceToken();
+  expect((await give(late, thread.id)).status).toBe(204);
+  await until(
+    () => told(late),
+    (list) => list.length === 1,
+  );
+  expect(told(late)[0]).toStartWith("end ");
+  await service.until(3);
+  expect(told(phone)).toEqual(["start Running sleep 1", "start Running sleep 3"]);
+  await host.row(thread, (row) => row.state === "idle");
+  const again = deviceToken();
+  await give(again);
+  host.provider.script(runs("sleep 1"), { chunks: ["Three."] });
+  await host.sync.send(thread.id, "Third");
+  await until(
+    () => told(again),
+    (list) => list.length === 1,
+  );
+  expect(told(late)).toHaveLength(1);
+  expect((await give(deviceToken(), "999")).status).toBe(400);
+}, 20_000);
+
+test("a second device's token does not take an update from the first", async () => {
+  await using host = await liveHost("150,1500");
+  const { told, give, service } = host;
+  await give(deviceToken());
+  const project = await host.project("Ridgeline");
+  await host.sync.updateProject(project.id, { allowAll: true });
+  const thread = await host.thread(project);
+  host.provider.script(runs("sleep 1"), runs("sleep 4"), { chunks: ["Done."] });
+  await host.sync.send(thread.id, "Walk");
+  await service.until(1);
+  const [phone, duo] = [deviceToken(), deviceToken()];
+  await give(phone, thread.id);
+  // The next command runs, and the phone's update of it waits for its turn.
+  await Bun.sleep(1200);
+  await give(duo, thread.id);
+  await until(
+    () => [told(phone).at(-1), told(duo).at(-1)],
+    (last) => last.every((one) => one === "update Running sleep 4"),
+  );
+}, 20_000);

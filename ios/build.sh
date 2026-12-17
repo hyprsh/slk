@@ -25,7 +25,7 @@ if [ "${1:-}" = testflight ]; then
   rm -rf build/slk.xcarchive build/export
   xcodebuild -project slk.xcodeproj -scheme slk -configuration Release -destination 'generic/platform=iOS' \
     -derivedDataPath build -archivePath build/slk.xcarchive DEVELOPMENT_TEAM="$SLK_TEAM" \
-    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" PROVISIONING_PROFILE_SPECIFIER="slk App Store" \
+    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" PROVISIONING_PROFILE_SPECIFIER='$(SLK_PROFILE)' \
     CURRENT_PROJECT_VERSION="$build" SLK_HOST="$SLK_HOST" archive
   cat >build/export.plist <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -35,10 +35,13 @@ if [ "${1:-}" = testflight ]; then
   <key>destination</key><string>export</string>
   <key>teamID</key><string>$SLK_TEAM</string>
   <!-- An App Manager key may not use Apple's cloud signing: the distribution certificate is in the login keychain and
-       its profile "slk App Store" in Xcode's folder, both made with the key (#59). -->
+       the profiles "slk App Store" and "slk Widgets App Store" in Xcode's folder, made with the key (#59). -->
   <key>signingStyle</key><string>manual</string>
   <key>signingCertificate</key><string>Apple Distribution</string>
-  <key>provisioningProfiles</key><dict><key>sh.hypr.slk.ios</key><string>slk App Store</string></dict>
+  <key>provisioningProfiles</key><dict>
+    <key>sh.hypr.slk.ios</key><string>slk App Store</string>
+    <key>sh.hypr.slk.ios.widgets</key><string>slk Widgets App Store</string>
+  </dict>
   <key>testFlightInternalTestingOnly</key><true/>
 </dict></plist>
 EOF

@@ -54,6 +54,7 @@ jobs:
       - name: Configure signing and App Store Connect credentials
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
           APPLE_DIST_CERT_P12_BASE64: ${{ secrets.APPLE_DIST_CERT_P12_BASE64 }}
           APPLE_DIST_CERT_PASSWORD: ${{ secrets.APPLE_DIST_CERT_PASSWORD }}
@@ -91,18 +92,24 @@ jobs:
           rm -f "$cert_path"
           echo "KEYCHAIN_PATH=$keychain_path" >> "$GITHUB_ENV"
 
-          # Provisioning profile (install in both modern Xcode and legacy directories)
-          profile_tmp="$RUNNER_TEMP/profile.mobileprovision"
-          printf '%s' "$APPLE_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$profile_tmp"
-          uuid=$(security cms -D -i "$profile_tmp" | plutil -extract UUID raw -)
-          for dir in \
-            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" \
-            "$HOME/Library/MobileDevice/Provisioning Profiles"; do
-            mkdir -p "$dir"
-            cp "$profile_tmp" "$dir/${uuid}.mobileprovision"
+          # Provisioning profiles (install in both modern Xcode and legacy directories): the app's, and the widget
+          # extension's, which App Store Connect has
+          printf '%s' "$APPLE_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/app.mobileprovision"
+          ./node_modules/.bin/bun ios/asc.ts GET "/v1/profiles?filter%5Bname%5D=slk%20Widgets%20App%20Store" \
+            | sed '1s/^[0-9]* //' | jq -er '[.data[] | select(.attributes.profileState == "ACTIVE")][0].attributes.profileContent' | base64 --decode > "$RUNNER_TEMP/widgets.mobileprovision"
+          uuids=""
+          for profile in app widgets; do
+            uuid=$(security cms -D -i "$RUNNER_TEMP/$profile.mobileprovision" | plutil -extract UUID raw -)
+            for dir in \
+              "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" \
+              "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+              mkdir -p "$dir"
+              cp "$RUNNER_TEMP/$profile.mobileprovision" "$dir/${uuid}.mobileprovision"
+            done
+            rm -f "$RUNNER_TEMP/$profile.mobileprovision"
+            uuids="$uuids $uuid"
           done
-          rm -f "$profile_tmp"
-          echo "PROFILE_UUID=$uuid" >> "$GITHUB_ENV"
+          echo "PROFILE_UUIDS=$uuids" >> "$GITHUB_ENV"
 
       - name: Archive and upload to TestFlight
         env:
@@ -121,8 +128,8 @@ jobs:
           if [ -n "${ASC_KEY_PATH:-}" ]; then
             rm -f "$ASC_KEY_PATH"
           fi
-          if [ -n "${PROFILE_UUID:-}" ]; then
+          for uuid in ${PROFILE_UUIDS:-}; do
             rm -f \
-              "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/${PROFILE_UUID}.mobileprovision" \
-              "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
-          fi
+              "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/${uuid}.mobileprovision" \
+              "$HOME/Library/MobileDevice/Provisioning Profiles/${uuid}.mobileprovision"
+          done

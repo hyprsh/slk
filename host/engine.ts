@@ -182,6 +182,9 @@ export type ThreadWatch = {
 /** A page of a thread's entries, with `next` when there are more. */
 type ThreadEntries = Page<EntryRecord, Cursor>;
 
+/** A call that runs: its tool, and the arguments it runs with. */
+export type Doing = { name: string; args: Arguments };
+
 export type Engine = {
   /** Every project, the deleted ones too, by name. */
   projects(): Project[];
@@ -315,6 +318,10 @@ export type Engine = {
    * call of this API made is told before the call's promise is settled for its caller.
    */
   subscribe(listener: () => void): () => void;
+  /** What a thread that works is doing: the first of its calls that run, or nothing between calls. */
+  doing(thread: string): Doing | undefined;
+  /** Calls `listener` after every change of what a thread is doing. Returns what ends that. */
+  subscribeDoing(listener: () => void): () => void;
   /** Stops the work, which goes on at the next start, and closes the database. */
   close(): Promise<void>;
 };
@@ -713,6 +720,8 @@ const instructions = (home: string) =>
 type Arguments = Readonly<Record<string, unknown>>;
 type Gate = {
   before: ToolHooks["beforeTool"];
+  /** When a call has ended, whatever it came to. */
+  ended(api: HookApi): void;
   run(
     tool: PermissionTool,
     args: Arguments,
@@ -834,6 +843,7 @@ const tools = (
         // A question that the stop ended was not answered, which is what the model is told in place of the abort. One
         // that was answered just before the stop tells its answer.
         async afterTool(call, result, api, context) {
+          gate.ended(api);
           if (call.name !== "ask_user" || !result.diagnostics?.some((one) => one.code === "aborted")) return undefined;
           const state = await api.readSignal(Answered, "answer", context);
           const given = call.arguments as { options?: { title?: string; description?: string }[] };
@@ -1403,6 +1413,7 @@ export async function openEngine({
       {
         before: (call, api, context) => before(call, api, context),
         run: (tool, args, api, context) => run(tool, args, api, context),
+        ended: (api) => ended(api),
       },
       (api, question, options, context) => asked(api, question, options, context),
       home,
@@ -1521,6 +1532,9 @@ export async function openEngine({
   }
 
   const listeners = new Set<() => void>();
+  /** The calls that run, by thread and by task, for `doing`. */
+  const running = new Map<string, Map<number, Doing>>();
+  const doingListeners = new Set<() => void>();
   /** Who hears of the folders whose files a call may have changed. */
   const folderListeners = new Set<(folder: string) => void>();
   const folderChanged = (folder: string) => {
@@ -1552,6 +1566,7 @@ export async function openEngine({
   }
   function keepThread(row: ThreadRow) {
     threads.set(row.id, row);
+    if (!busy(row.state)) running.delete(row.id);
     changed = true;
   }
   /** Stores a project's row, in the commit of `tx`. */
@@ -1871,7 +1886,17 @@ export async function openEngine({
     // It waited for another answer than it now needs, or for none: what the card showed is no longer what would run.
     if (row.waiting.some((one) => one.kind === "permission" && one.task === task)) await forget(id, task);
     if (verdict.kind === "block") return { block: verdict.reason };
+    const calls = running.get(id) ?? new Map<number, Doing>();
+    running.set(id, calls);
+    calls.set(task, { name: call.name, args: verdict.args ?? call.arguments });
+    for (const listener of doingListeners) listener();
     return verdict.args ? { arguments: verdict.args as JsonObject } : undefined;
+  }
+
+  /** A call has ended: it is no longer what its thread is doing. */
+  function ended(api: HookApi) {
+    if (running.get(String(api.conversationId))?.delete(Number(api.taskId)))
+      for (const listener of doingListeners) listener();
   }
 
   /**
@@ -2634,6 +2659,13 @@ export async function openEngine({
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
+    },
+
+    doing: (id) => running.get(id)?.values().next().value,
+
+    subscribeDoing(listener) {
+      doingListeners.add(listener);
+      return () => void doingListeners.delete(listener);
     },
 
     async close() {

@@ -5,6 +5,7 @@
 // action capsule (Review changes, New thread, and `…` overflow), hiding cleanly while the on-screen keyboard is up
 // (#62, #73, #85). Where the inset is at the top instead, the Duo held upright, the same rail lies left of the clock (#57).
 // Links that leave the host open over the page (#82). Notifications are APNs (docs/architecture.md).
+import ActivityKit
 import Network
 import SafariServices
 import SwiftUI
@@ -32,6 +33,13 @@ struct SlkApp: App {
         }
         .ignoresSafeArea()
         .onChange(of: side, initial: true) { shell.side = side }
+      }
+      .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+        LiveActivities.shared.give()
+      }
+      // A tap on a Live Activity: `slk:///thread/<id>` (ios/Widgets).
+      .onOpenURL { url in
+        if url.pathComponents.count == 3, url.pathComponents[1] == "thread" { shell.open(thread: url.pathComponents[2]) }
       }
       // The insets are the device's alone: the rail's foot does not move with the keyboard.
       .ignoresSafeArea(.keyboard)
@@ -85,9 +93,9 @@ final class Shell {
   /// The device token for APNs, in hex, once iOS has given it.
   private var apnsToken: String?
   #if DEBUG
-    private let apnsEnvironment = "sandbox"
+    static let apnsEnvironment = "sandbox"
   #else
-    private let apnsEnvironment = "production"
+    static let apnsEnvironment = "production"
   #endif
 
   init() {
@@ -178,7 +186,7 @@ final class Shell {
     ]
     if let apnsToken {
       state["apnsToken"] = apnsToken
-      state["apnsEnvironment"] = apnsEnvironment
+      state["apnsEnvironment"] = Self.apnsEnvironment
     }
     guard let data = try? JSONSerialization.data(withJSONObject: state), let json = String(data: data, encoding: .utf8)
     else { return }
@@ -418,6 +426,7 @@ final class Links: NSObject, WKNavigationDelegate, WKUIDelegate {
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     MainActor.assumeIsolated {
       shell?.loaded()
+      LiveActivities.shared.give()
       shell?.tellPage()
     }
   }
@@ -456,6 +465,7 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
     let center = UNUserNotificationCenter.current()
     center.delegate = self
     center.setNotificationCategories(Self.categories)
+    LiveActivities.shared.follow()
     center.requestAuthorization(options: [.alert, .badge, .sound]) { granted, _ in
       if granted { Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() } }
     }
@@ -498,11 +508,15 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
         } else {
           ["thread": thread, "question": ask, "option": Int(action)!]
         }
-      guard let problem = await Self.send(answer) else { return }
+      let said: String
+      do {
+        guard let problem = try await Host.post("api/answer", answer) else { return }
+        said = "Not answered: \(problem)"
+      } catch { said = "slk did not confirm the answer: \(error.localizedDescription)" }
       // Said where it was tapped; a tap opens the thread.
       let failed = UNMutableNotificationContent()
       failed.title = title
-      failed.body = problem
+      failed.body = said
       failed.userInfo = ["thread": thread]
       try? await UNUserNotificationCenter.current().add(
         UNNotificationRequest(identifier: "failed-\(thread)", content: failed, trigger: nil))
@@ -531,24 +545,26 @@ final class Notifications: NSObject, UIApplicationDelegate, UNUserNotificationCe
     }
     return Set([category("permission", [allow, decline]), category("decline", [decline])] + questions)
   }
+}
 
-  /** Sends an answer to the host, signed in as the page is. Returns what to say if the host did not say it took it. */
-  private static func send(_ answer: [String: Any]) async -> String? {
-    do {
-      var request = URLRequest(url: Shell.host.appending(path: "api/answer"), timeoutInterval: 20)
-      request.httpMethod = "POST"
-      request.httpBody = try JSONSerialization.data(withJSONObject: answer)
-      let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
-      request.httpShouldHandleCookies = false
-      request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(
-        with: cookies.filter { $0.domain == Shell.host.host() })
-      let (data, response) = try await URLSession.shared.data(for: request, delegate: NoRedirects())
-      switch (response as? HTTPURLResponse)?.statusCode {
-      case 204: return nil
-      case 401: return "Not answered: slk is not signed in here."
-      default: return "Not answered: \(String(decoding: data, as: UTF8.self))"
-      }
-    } catch { return "slk did not confirm the answer: \(error.localizedDescription)" }
+/** Requests to the host outside the page, which does not run in the background: signed in as the page is. */
+@MainActor
+enum Host {
+  /** Posts a body as JSON. Returns why the host did not take it, if it did not, and throws when it did not answer. */
+  static func post(_ path: String, _ body: [String: Any]) async throws -> String? {
+    var request = URLRequest(url: Shell.host.appending(path: path), timeoutInterval: 20)
+    request.httpMethod = "POST"
+    request.httpBody = try JSONSerialization.data(withJSONObject: body)
+    let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
+    request.httpShouldHandleCookies = false
+    request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(
+      with: cookies.filter { $0.domain == Shell.host.host() })
+    let (data, response) = try await URLSession.shared.data(for: request, delegate: NoRedirects())
+    switch (response as? HTTPURLResponse)?.statusCode {
+    case 204: return nil
+    case 401: return "slk is not signed in here."
+    default: return String(decoding: data, as: UTF8.self)
+    }
   }
 }
 
@@ -558,4 +574,58 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
     newRequest request: URLRequest
   ) async -> URLRequest? { nil }
+}
+
+/**
+ * Gives the host the tokens of the Live Activities (#67): the one that starts them, and each activity's own, for which
+ * iOS wakes the app when the host has started one. All again with every page and when the app is opened: before the
+ * sign-in the host takes none, and it may not have been reached.
+ */
+@MainActor
+final class LiveActivities {
+  static let shared = LiveActivities()
+  private var start: Data?
+  private var followed: Set<String> = []
+
+  func follow() {
+    Task {
+      for await token in Activity<ThreadAttributes>.pushToStartTokenUpdates {
+        start = token
+        give()
+      }
+    }
+    for activity in Activity<ThreadAttributes>.activities { follow(activity) }
+    Task { for await activity in Activity<ThreadAttributes>.activityUpdates { follow(activity) } }
+  }
+
+  func give() {
+    if let start { Task { await send(start, thread: nil) } }
+    for activity in Activity<ThreadAttributes>.activities {
+      if let token = activity.pushToken { Task { await send(token, thread: activity.attributes.thread) } }
+    }
+  }
+
+  private func follow(_ activity: Activity<ThreadAttributes>) {
+    guard followed.insert(activity.id).inserted else { return }
+    // One of an earlier run, whose token did not reach the host in time: the host cannot end it.
+    let attributes = activity.attributes
+    Task {
+      for other in Activity<ThreadAttributes>.activities
+      where other.attributes.thread == attributes.thread && other.attributes.began < attributes.began {
+        await other.end(nil, dismissalPolicy: .immediate)
+      }
+    }
+    Task {
+      for await token in activity.pushTokenUpdates { await send(token, thread: activity.attributes.thread) }
+    }
+  }
+
+  private func send(_ token: Data, thread: String?) async {
+    var body: [String: Any] = [
+      "token": token.map { String(format: "%02x", $0) }.joined(), "environment": Shell.apnsEnvironment,
+    ]
+    if let thread { body["thread"] = thread }
+    // One that does not arrive is given again with the next page, or when the app is opened (`give`).
+    _ = try? await Host.post("api/live", body)
+  }
 }
