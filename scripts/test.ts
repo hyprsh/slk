@@ -129,6 +129,8 @@ const defaultParallel = process.env.CI ? 2 : Math.min(12, Math.max(4, Math.floor
 const workers = Math.min(parallel ?? defaultParallel, Math.max(1, selected.length));
 const resolvedTimeout = timeoutMs ?? (process.env.CI ? 30_000 : undefined);
 const flags = [
+  // A run that is killed takes its hosts and its browsers with it.
+  "--no-orphans",
   ...(workers > 1 ? [`--parallel=${workers}`] : []),
   ...(resolvedTimeout ? [`--timeout=${resolvedTimeout}`] : []),
   ...passthroughFlags,
